@@ -1,0 +1,567 @@
+// Symulacja osady: czysta logika, bez rysowania. Stan to zwykłe dane (JSON).
+import { B } from './defs.js';
+
+export const W = 48, H = 48, N = W * H;
+export const CAP = 4;            // ile towaru mieści się w budynku produkcyjnym
+const BUILD_TIME = 6;            // sekundy pracy budowniczego
+const SAWMILL_IN = 3;
+const EAT_PERIOD = 75;           // sekundy na jedną porcję żywności na osadnika
+const GROW_PERIOD = 25;          // co ile sekund może przybyć osadnik
+const FIELD_GROW = 2.5;          // przyrost pola na sekundę (do 100)
+const SAPLING_TIME = 120;
+const MAX_FIELDS = 6;
+
+const has = (s, type) => s.buildings.some(b => b.type === type && b.built);
+export const GOALS = [
+  { t: 'Postaw chatę drwala', f: s => has(s, 'woodcutter') },
+  { t: 'Postaw tartak', f: s => has(s, 'sawmill') },
+  { t: 'Postaw leśniczówkę, żeby las odrastał', f: s => has(s, 'forester') },
+  { t: 'Postaw kamieniołom', f: s => has(s, 'quarry') },
+  { t: 'Postaw farmę', f: s => has(s, 'farm') },
+  { t: 'Postaw dom', f: s => has(s, 'house') },
+  { t: 'Osiągnij 12 osadników', f: s => s.settlers.length >= 12 },
+  { t: 'Zgromadź 20 desek i 20 kamieni', f: s => { const o = hqOf(s).out; return o.plank >= 20 && o.stone >= 20; } },
+  { t: 'Osiągnij 25 osadników', f: s => s.settlers.length >= 25 },
+];
+
+// ---------- losowość ----------
+function rnd(state) {
+  let t = (state.rng = (state.rng + 0x6D2B79F5) | 0);
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+export function hash2(x, y, seed = 0) {
+  let h = Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263) ^ Math.imul(seed | 0, 1442695041);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+function noise(x, y, seed) {
+  const xi = Math.floor(x), yi = Math.floor(y);
+  let fx = x - xi, fy = y - yi;
+  fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
+  const a = hash2(xi, yi, seed), b = hash2(xi + 1, yi, seed), c = hash2(xi, yi + 1, seed), d = hash2(xi + 1, yi + 1, seed);
+  return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
+}
+function fbm(x, y, seed) {
+  return noise(x / 10, y / 10, seed) * 0.6 + noise(x / 4.5, y / 4.5, seed + 7) * 0.3 + noise(x / 2, y / 2, seed + 13) * 0.1;
+}
+
+// ---------- pomocnicze ----------
+const mk = (n) => new Array(n).fill(0);
+export const idx = (x, y) => x + y * W;
+export const inMap = (x, y) => x >= 0 && y >= 0 && x < W && y < H;
+export const tileOf = (s) => Math.floor(s.x) + Math.floor(s.y) * W;
+export const getB = (state, id) => state._bm.get(id);
+export const hqOf = (state) => state.buildings[0];
+export const housingOf = (state) => state.buildings.reduce((a, b) => a + (b.built ? (B[b.type].housing || 0) : 0), 0);
+
+function derive(state) {
+  state._bm = new Map(state.buildings.map(b => [b.id, b]));
+  // osiągalność lądu od magazynu
+  const reach = new Uint8Array(N);
+  const hq = hqOf(state);
+  const q = [idx(hq.x, hq.y)];
+  reach[q[0]] = 1;
+  while (q.length) {
+    const i = q.pop(), x = i % W, y = (i / W) | 0;
+    for (const [dx, dy] of DIRS) {
+      const nx = x + dx, ny = y + dy;
+      if (!inMap(nx, ny)) continue;
+      const j = idx(nx, ny);
+      if (reach[j] || state.terrain[j] === 1) continue;
+      if (dx && dy && (state.terrain[idx(nx, y)] === 1 || state.terrain[idx(x, ny)] === 1)) continue;
+      reach[j] = 1; q.push(j);
+    }
+  }
+  state._reach = reach;
+}
+
+// ---------- mapa ----------
+function genMap(s) {
+  const cx = W >> 1, cy = H >> 1, seed = s.seed;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = idx(x, y);
+    const d = Math.max(Math.abs(x - cx), Math.abs(y - cy)) / (W / 2);
+    const edge = d > 0.8 ? (d - 0.8) * 2.5 : 0;
+    const dc = Math.hypot(x - cx, y - cy);
+    const e = fbm(x, y, seed) - edge;
+    if (x === 0 || y === 0 || x === W - 1 || y === H - 1 || (e < 0.34 && dc > 5)) { s.terrain[i] = 1; continue; }
+    if (dc <= 3) continue;
+    if (fbm(x + 100, y + 100, seed + 31) > 0.56) s.tree[i] = 1;
+    else if (noise(x / 2.5, y / 2.5, seed + 77) > 0.86) s.rock[i] = 10 + Math.floor(hash2(x, y, seed) * 8);
+  }
+  const blob = (bx, by, r, fn) => {
+    for (let y = by - r; y <= by + r; y++) for (let x = bx - r; x <= bx + r; x++) {
+      if (Math.hypot(x - bx, y - by) > r + 0.3) continue;
+      const i = idx(x, y); s.terrain[i] = 0; s.tree[i] = 0; s.rock[i] = 0; fn(i, x, y);
+    }
+  };
+  blob(cx - 9, cy - 2, 4, (i) => { s.tree[i] = 1; });
+  blob(cx + 7, cy + 3, 2, (i, x, y) => { s.rock[i] = 12 + Math.floor(hash2(x, y, seed) * 6); });
+}
+
+export function newGame(seed = (Math.random() * 2 ** 31) | 0) {
+  const s = {
+    v: 1, seed, rng: seed | 0, time: 0, nextId: 1,
+    terrain: mk(N), tree: mk(N), rock: mk(N), road: mk(N), field: mk(N), bld: mk(N),
+    buildings: [], settlers: [], eat: 0, grow: 0, hungry: false, goal: 0, sec: 0, asg: 0,
+  };
+  genMap(s);
+  const cx = W >> 1, cy = H >> 1;
+  s._bm = new Map();
+  const hq = addBuilding(s, 'hq', cx, cy);
+  hq.built = true;
+  hq.out = { log: 0, plank: 24, stone: 12, food: 12 };
+  for (let i = 0; i < 5; i++) addSettler(s, cx + 0.5 + (i - 2) * 0.45, cy + 1.5);
+  derive(s);
+  return s;
+}
+
+export function serialize(state) {
+  return JSON.stringify(state, (k, v) => (k[0] === '_' ? undefined : v));
+}
+export function deserialize(str) {
+  const s = JSON.parse(str);
+  if (!s || s.v !== 1 || !Array.isArray(s.terrain) || s.terrain.length !== N || !s.buildings?.length) throw new Error('Nieprawidłowy zapis gry');
+  derive(s);
+  return s;
+}
+
+function addBuilding(state, type, x, y) {
+  const b = { id: state.nextId++, type, x, y, built: false, prog: 0, del: {}, inc: {}, out: {}, res: {}, inp: {}, worker: 0, builder: 0, st: '' };
+  state.buildings.push(b);
+  state.bld[idx(x, y)] = b.id;
+  state._bm.set(b.id, b);
+  return b;
+}
+function addSettler(state, x, y) {
+  const s = { id: state.nextId++, x, y, task: null, path: [], carry: null, bid: 0, wait: 1, inside: false, face: 1 };
+  state.settlers.push(s);
+  return s;
+}
+
+// ---------- szukanie drogi (A*) ----------
+const DIRS = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, 1.414], [1, -1, 1.414], [-1, 1, 1.414], [-1, -1, 1.414]];
+function astar(state, from, to, cost, diag) {
+  if (from === to) return [];
+  const g = new Float32Array(N).fill(Infinity), came = new Int32Array(N).fill(-1), closed = new Uint8Array(N);
+  const hf = [], hn = [];
+  const push = (f, n) => {
+    let i = hf.length; hf.push(f); hn.push(n);
+    while (i > 0) { const p = (i - 1) >> 1; if (hf[p] <= f) break; hf[i] = hf[p]; hn[i] = hn[p]; i = p; }
+    hf[i] = f; hn[i] = n;
+  };
+  const pop = () => {
+    const top = hn[0], f = hf.pop(), n = hn.pop(), len = hf.length;
+    if (len) {
+      let i = 0;
+      for (;;) {
+        let c = i * 2 + 1; if (c >= len) break;
+        if (c + 1 < len && hf[c + 1] < hf[c]) c++;
+        if (hf[c] >= f) break;
+        hf[i] = hf[c]; hn[i] = hn[c]; i = c;
+      }
+      hf[i] = f; hn[i] = n;
+    }
+    return top;
+  };
+  const tx = to % W, ty = (to / W) | 0;
+  const minC = diag ? 1 : 0.3;
+  const hfn = (x, y) => { const dx = Math.abs(x - tx), dy = Math.abs(y - ty); return minC * (diag ? Math.max(dx, dy) + 0.414 * Math.min(dx, dy) : dx + dy); };
+  g[from] = 0; push(hfn(from % W, (from / W) | 0), from);
+  const nd = diag ? 8 : 4;
+  while (hf.length) {
+    const cur = pop();
+    if (cur === to) {
+      const path = [];
+      for (let n = to; n !== from; n = came[n]) path.push(n);
+      return path.reverse();
+    }
+    if (closed[cur]) continue;
+    closed[cur] = 1;
+    const x = cur % W, y = (cur / W) | 0;
+    for (let k = 0; k < nd; k++) {
+      const dx = DIRS[k][0], dy = DIRS[k][1], nx = x + dx, ny = y + dy;
+      if (!inMap(nx, ny)) continue;
+      const j = idx(nx, ny);
+      if (closed[j]) continue;
+      const c = cost(j);
+      if (c === Infinity) continue;
+      if (dx && dy && (state.terrain[idx(nx, y)] === 1 || state.terrain[idx(x, ny)] === 1)) continue;
+      const ng = g[cur] + c * DIRS[k][2];
+      if (ng < g[j]) { g[j] = ng; came[j] = cur; push(ng + hfn(nx, ny), j); }
+    }
+  }
+  return null;
+}
+
+export function findPath(state, from, to) {
+  if (state.terrain[from] === 1 || state.terrain[to] === 1) return null;
+  return astar(state, from, to, (j) => {
+    if (state.terrain[j] === 1) return Infinity;
+    if (state.road[j]) return 1;
+    if (state.bld[j]) return j === to ? 2 : 5;
+    if (state.tree[j] || state.rock[j] || state.field[j]) return 3.5;
+    return 2;
+  }, true);
+}
+
+// ---------- akcje gracza ----------
+export function canRoadTile(state, i) {
+  return state.terrain[i] === 0 && !state.bld[i] && !state.rock[i] && !!state._reach[i];
+}
+export function canPlace(state, type, x, y) {
+  if (!inMap(x, y)) return { ok: false, why: 'Poza mapą' };
+  const i = idx(x, y);
+  if (state.terrain[i] === 1) return { ok: false, why: 'Na wodzie nie da się budować' };
+  if (!state._reach[i]) return { ok: false, why: 'Osadnicy tu nie dojdą' };
+  if (state.bld[i]) return { ok: false, why: 'To miejsce jest zajęte' };
+  if (state.rock[i]) return { ok: false, why: 'Na skałach nie da się budować' };
+  return { ok: true };
+}
+export function place(state, type, x, y) {
+  if (!canPlace(state, type, x, y).ok || !B[type] || type === 'hq') return null;
+  const i = idx(x, y);
+  state.tree[i] = 0; state.field[i] = 0; state.road[i] = 0;
+  return addBuilding(state, type, x, y);
+}
+/** Buduje drogę od pola a do pola b. Zwraca liczbę nowych odcinków lub -1, gdy się nie da. */
+export function placeRoad(state, a, b) {
+  if (!canRoadTile(state, b) || (a !== b && !canRoadTile(state, a))) return -1;
+  const path = astar(state, a, b, (j) => {
+    if (!canRoadTile(state, j)) return Infinity;
+    return state.road[j] ? 0.3 : state.tree[j] ? 3 : 1;
+  }, false);
+  if (!path) return -1;
+  let n = 0;
+  for (const i of [a, ...path]) {
+    if (!state.road[i]) { state.road[i] = 1; state.tree[i] = 0; state.field[i] = 0; n++; }
+  }
+  return n;
+}
+/** Usuwa budynek (poza magazynem), drogę albo pole. Zwraca co usunięto. */
+export function removeAt(state, x, y) {
+  if (!inMap(x, y)) return null;
+  const i = idx(x, y);
+  const id = state.bld[i];
+  if (id) {
+    const b = getB(state, id);
+    if (b.type === 'hq') return null;
+    state.bld[i] = 0;
+    state._bm.delete(id);
+    state.buildings.splice(state.buildings.indexOf(b), 1);
+    for (const s of state.settlers) if (s.bid === id) { s.bid = 0; s.task = null; s.inside = false; s.carry = null; s.path = []; s.wait = 0.5; }
+    return 'building';
+  }
+  if (state.road[i]) { state.road[i] = 0; return 'road'; }
+  if (state.field[i]) { state.field[i] = 0; return 'field'; }
+  return null;
+}
+
+// ---------- ruch ----------
+function step(state, s, dt) {
+  if (!s.path || !s.path.length) return true;
+  const i = tileOf(s);
+  let sp = state.road[i] ? 2.6 : (state.tree[i] || state.rock[i]) ? 1.1 : 1.7;
+  if (state.hungry) sp *= 0.6;
+  let remain = sp * dt;
+  while (remain > 0 && s.path.length) {
+    const t = s.path[0], tx = (t % W) + 0.5, ty = ((t / W) | 0) + 0.5;
+    const dx = tx - s.x, dy = ty - s.y, d = Math.hypot(dx, dy);
+    if (Math.abs(dx) > 0.01) s.face = dx > 0 ? 1 : -1;
+    if (d <= remain) { s.x = tx; s.y = ty; remain -= d; s.path.shift(); }
+    else { s.x += (dx / d) * remain; s.y += (dy / d) * remain; remain = 0; }
+  }
+  return s.path.length === 0;
+}
+
+// ---------- praca w budynkach ----------
+function freeGrass(state, i) {
+  return state.terrain[i] === 0 && !state.tree[i] && !state.rock[i] && !state.road[i] && !state.bld[i] && !state.field[i] && !!state._reach[i];
+}
+function targeted(state, i, self) {
+  for (const o of state.settlers) if (o !== self && o.task && o.task.tile === i && (o.task.ph === 'go' || o.task.ph === 'act')) return true;
+  return false;
+}
+function scan(state, b, r, ok) {
+  let best = -1, bd = Infinity;
+  for (let y = b.y - r; y <= b.y + r; y++) for (let x = b.x - r; x <= b.x + r; x++) {
+    if (!inMap(x, y)) continue;
+    const i = idx(x, y);
+    if (!ok(i, x, y)) continue;
+    const d = Math.hypot(x - b.x, y - b.y) + hash2(x, y, b.id) * 0.5;
+    if (d < bd) { bd = d; best = i; }
+  }
+  return best;
+}
+function clearAround(state, x, y) {
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+    if (!inMap(x + dx, y + dy)) continue;
+    const j = idx(x + dx, y + dy);
+    if (state.road[j] || state.bld[j] || state.field[j]) return false;
+  }
+  return true;
+}
+const ACT_TIME = { chop: 3, mine: 4, harvest: 2, sow: 2, plant: 2.5 };
+
+function chooseWork(state, b, s) {
+  const r = B[b.type].radius;
+  const free = (i) => !targeted(state, i, s);
+  switch (b.type) {
+    case 'woodcutter': {
+      if ((b.out.log || 0) >= CAP) return 'full';
+      const t = scan(state, b, r, (i) => state.tree[i] === 1 && state._reach[i] && free(i));
+      return t < 0 ? 'nores' : { tile: t, act: 'chop' };
+    }
+    case 'quarry': {
+      if ((b.out.stone || 0) >= CAP) return 'full';
+      const t = scan(state, b, r, (i) => state.rock[i] > 0 && state._reach[i] && free(i));
+      return t < 0 ? 'nores' : { tile: t, act: 'mine' };
+    }
+    case 'farm': {
+      if ((b.out.food || 0) >= CAP) return 'full';
+      let fields = 0;
+      const ripe = scan(state, b, r, (i) => { if (state.field[i]) fields++; return state.field[i] >= 100 && free(i); });
+      if (ripe >= 0) return { tile: ripe, act: 'harvest' };
+      if (fields < MAX_FIELDS) {
+        const t = scan(state, b, r, (i) => freeGrass(state, i) && free(i));
+        if (t >= 0) return { tile: t, act: 'sow' };
+      }
+      return fields ? 'ok' : 'nores';
+    }
+    case 'forester': {
+      const t = scan(state, b, r, (i, x, y) => freeGrass(state, i) && clearAround(state, x, y) && free(i));
+      return t < 0 ? 'nores' : { tile: t, act: 'plant' };
+    }
+  }
+  return 'ok';
+}
+
+function finishAct(state, s, t) {
+  const i = t.tile;
+  switch (t.act) {
+    case 'chop': if (state.tree[i] === 1) { state.tree[i] = 0; s.carry = 'log'; } break;
+    case 'mine': if (state.rock[i] > 0) { state.rock[i]--; s.carry = 'stone'; } break;
+    case 'harvest': if (state.field[i] >= 100) { state.field[i] = 1; s.carry = 'food'; } break;
+    case 'sow': if (freeGrass(state, i)) state.field[i] = 1; break;
+    case 'plant': if (freeGrass(state, i)) state.tree[i] = SAPLING_TIME; break;
+  }
+}
+
+function updateWork(state, s, dt) {
+  const b = getB(state, s.bid), t = s.task;
+  if (!b) { s.bid = 0; s.task = null; s.inside = false; return; }
+  const home = idx(b.x, b.y);
+  if (t.ph === 'idle') {
+    s.inside = true;
+    t.w -= dt;
+    if (t.w > 0) return;
+    if (b.type === 'sawmill') {
+      if ((b.out.plank || 0) >= CAP) { b.st = 'full'; t.w = 1; }
+      else if ((b.inp.log || 0) > 0) { b.st = 'ok'; t.ph = 'proc'; t.w = 5; }
+      else { b.st = 'noinput'; t.w = 0.5; }
+      return;
+    }
+    const job = chooseWork(state, b, s);
+    if (typeof job === 'string') { b.st = job; t.w = 1.5; return; }
+    const path = findPath(state, home, job.tile);
+    if (!path) { b.st = 'nores'; t.w = 2; return; }
+    b.st = 'ok'; t.ph = 'go'; t.tile = job.tile; t.act = job.act; s.path = path; s.inside = false;
+  } else if (t.ph === 'proc') {
+    t.w -= dt;
+    if (t.w <= 0) { b.inp.log--; b.out.plank = (b.out.plank || 0) + 1; t.ph = 'idle'; t.w = 0.3; }
+  } else if (t.ph === 'go') {
+    if (step(state, s, dt)) { t.ph = 'act'; t.w = ACT_TIME[t.act]; }
+  } else if (t.ph === 'act') {
+    t.w -= dt;
+    if (t.w <= 0) { finishAct(state, s, t); s.path = findPath(state, tileOf(s), home) || []; t.ph = 'back'; }
+  } else if (t.ph === 'back') {
+    if (step(state, s, dt)) {
+      if (s.carry) { b.out[s.carry] = (b.out[s.carry] || 0) + 1; s.carry = null; }
+      t.ph = 'idle'; t.w = 0.6; t.tile = -1; s.inside = true;
+    }
+  }
+}
+
+// ---------- transport i budowa ----------
+function cancelCarry(state, s) {
+  const t = s.task, src = getB(state, t.from), dst = getB(state, t.to);
+  if (t.ph === 'toSrc' && src) src.res[t.g] = Math.max(0, (src.res[t.g] || 0) - 1);
+  if (dst && !t.noinc) dst.inc[t.g] = Math.max(0, (dst.inc[t.g] || 0) - 1);
+  s.task = null; s.wait = 0.3;
+}
+function updateCarry(state, s, dt) {
+  const t = s.task;
+  if (t.ph === 'toSrc') {
+    const src = getB(state, t.from), dst = getB(state, t.to);
+    if (!src || !dst) return cancelCarry(state, s);
+    if (!step(state, s, dt)) return;
+    if ((src.out[t.g] || 0) <= 0) return cancelCarry(state, s);
+    src.out[t.g]--; src.res[t.g] = Math.max(0, (src.res[t.g] || 0) - 1);
+    s.carry = t.g; t.ph = 'toDst';
+    s.path = findPath(state, tileOf(s), idx(dst.x, dst.y)) || [];
+  } else {
+    let dst = getB(state, t.to);
+    if (!dst) {
+      dst = hqOf(state); t.to = dst.id; t.noinc = true;
+      s.path = findPath(state, tileOf(s), idx(dst.x, dst.y)) || [];
+    }
+    if (!step(state, s, dt)) return;
+    const g = t.g;
+    if (!t.noinc) dst.inc[g] = Math.max(0, (dst.inc[g] || 0) - 1);
+    if (dst.type === 'hq') dst.out[g] = (dst.out[g] || 0) + 1;
+    else if (!dst.built) dst.del[g] = (dst.del[g] || 0) + 1;
+    else if (dst.type === 'sawmill' && g === 'log') dst.inp[g] = (dst.inp[g] || 0) + 1;
+    else dst.out[g] = (dst.out[g] || 0) + 1;
+    s.carry = null; s.task = null; s.wait = 0.2;
+  }
+}
+const matsDone = (b) => Object.entries(B[b.type].cost).every(([g, n]) => (b.del[g] || 0) >= n);
+
+function updateBuild(state, s, dt, ev) {
+  const t = s.task, b = getB(state, t.b);
+  if (!b || b.built) { s.task = null; s.wait = 0.3; return; }
+  if (t.ph === 'go') { if (step(state, s, dt)) t.ph = 'do'; return; }
+  b.prog += dt / BUILD_TIME;
+  if (b.prog >= 1) {
+    b.built = true; b.builder = 0; b.prog = 1; b.del = {};
+    s.task = null; s.wait = 0.3;
+    ev.push({ k: 'built', type: b.type });
+  }
+}
+
+function assign(state) {
+  const idle = state.settlers.filter(s => !s.bid && (!s.task || s.task.k === 'wander') && !s.carry);
+  if (!idle.length) return;
+  const take = (x, y) => {
+    let bi = 0, bd = Infinity;
+    idle.forEach((s, i) => { const d = Math.hypot(s.x - x, s.y - y); if (d < bd) { bd = d; bi = i; } });
+    return idle.splice(bi, 1)[0];
+  };
+  const send = (s, to) => { const p = findPath(state, tileOf(s), to); if (!p) { idle.push(s); return false; } s.path = p; s.inside = false; return true; };
+  const hq = hqOf(state);
+
+  // 1. budowniczowie
+  for (const b of state.buildings) {
+    if (!idle.length) return;
+    if (b.built || !matsDone(b)) continue;
+    if (b.builder && state.settlers.some(s => s.id === b.builder && s.task && s.task.k === 'build' && s.task.b === b.id)) continue;
+    const s = take(b.x, b.y);
+    if (send(s, idx(b.x, b.y))) { s.task = { k: 'build', b: b.id, ph: 'go' }; b.builder = s.id; }
+  }
+  // 2. dostawy do budów i tartaków
+  for (const b of state.buildings) {
+    const needs = !b.built ? B[b.type].cost : b.type === 'sawmill' ? { log: SAWMILL_IN } : null;
+    if (!needs) continue;
+    for (const g in needs) {
+      let need = needs[g] - (b.built ? (b.inp[g] || 0) : (b.del[g] || 0)) - (b.inc[g] || 0);
+      while (need > 0) {
+        if (!idle.length) return;
+        let src = null, sd = Infinity;
+        for (const o of state.buildings) {
+          if (o === b || !o.built || (o.out[g] || 0) - (o.res[g] || 0) <= 0) continue;
+          const d = Math.hypot(o.x - b.x, o.y - b.y);
+          if (d < sd) { sd = d; src = o; }
+        }
+        if (!src) break;
+        const s = take(src.x, src.y);
+        if (!send(s, idx(src.x, src.y))) break;
+        s.task = { k: 'carry', g, from: src.id, to: b.id, ph: 'toSrc' };
+        src.res[g] = (src.res[g] || 0) + 1; b.inc[g] = (b.inc[g] || 0) + 1;
+        need--;
+      }
+    }
+  }
+  // 3. pracownicy (zawsze zostaje przynajmniej jeden wolny osadnik)
+  for (const b of state.buildings) {
+    if (!idle.length) return;
+    if (!b.built || !B[b.type].worker || b.worker) continue;
+    if (state.settlers.filter(s => !s.bid).length < 2) break;
+    const s = take(b.x, b.y);
+    if (send(s, idx(b.x, b.y))) { s.bid = b.id; b.worker = s.id; s.task = { k: 'gotoWork' }; }
+  }
+  // 4. zwożenie towarów do magazynu
+  for (const b of state.buildings) {
+    if (b === hq || !b.built) continue;
+    for (const g in b.out) {
+      let avail = (b.out[g] || 0) - (b.res[g] || 0);
+      while (avail > 0) {
+        if (!idle.length) return;
+        const s = take(b.x, b.y);
+        if (!send(s, idx(b.x, b.y))) break;
+        s.task = { k: 'carry', g, from: b.id, to: hq.id, ph: 'toSrc', noinc: true };
+        b.res[g] = (b.res[g] || 0) + 1;
+        avail--;
+      }
+    }
+  }
+}
+
+// ---------- główny krok ----------
+function everySecond(state, ev) {
+  const { tree, field } = state;
+  for (let i = 0; i < N; i++) {
+    if (tree[i] > 1) tree[i]--;
+    if (field[i] > 0 && field[i] < 100) field[i] = Math.min(100, field[i] + FIELD_GROW);
+  }
+  // las sam się powoli rozrasta
+  for (let k = 0; k < 12; k++) {
+    const x = 1 + Math.floor(rnd(state) * (W - 2)), y = 1 + Math.floor(rnd(state) * (H - 2)), i = idx(x, y);
+    if (!freeGrass(state, i) || !clearAround(state, x, y)) continue;
+    if ((tree[i - 1] === 1 || tree[i + 1] === 1 || tree[i - W] === 1 || tree[i + W] === 1) && rnd(state) < 0.25) tree[i] = SAPLING_TIME;
+  }
+  // jedzenie i przyrost ludności
+  const hq = hqOf(state), pop = state.settlers.length;
+  state.eat += pop / EAT_PERIOD;
+  while (state.eat >= 1) {
+    state.eat--;
+    if ((hq.out.food || 0) > 0) { hq.out.food--; state.hungry = false; }
+    else { if (!state.hungry) ev.push({ k: 'hungry' }); state.hungry = true; }
+  }
+  if (++state.grow >= GROW_PERIOD) {
+    state.grow = 0;
+    if (pop < housingOf(state) && !state.hungry && (hq.out.food || 0) >= 3) {
+      hq.out.food--;
+      addSettler(state, hq.x + 0.5, hq.y + 0.5);
+      ev.push({ k: 'born' });
+    }
+  }
+  // cele
+  while (state.goal < GOALS.length && GOALS[state.goal].f(state)) {
+    ev.push({ k: 'goal', t: GOALS[state.goal].t, last: state.goal === GOALS.length - 1 });
+    state.goal++;
+  }
+}
+
+export function tick(state, dt, ev = []) {
+  state.time += dt;
+  for (const s of state.settlers) {
+    const t = s.task;
+    if (!t) {
+      s.wait -= dt;
+      if (s.wait <= 0 && !s.bid) {
+        const hq = hqOf(state);
+        const x = hq.x + Math.floor(rnd(state) * 5) - 2, y = hq.y + Math.floor(rnd(state) * 5) - 2;
+        const p = inMap(x, y) && !state.bld[idx(x, y)] ? findPath(state, tileOf(s), idx(x, y)) : null;
+        if (p && p.length) { s.path = p; s.task = { k: 'wander' }; s.inside = false; } else s.wait = 2;
+      }
+      continue;
+    }
+    switch (t.k) {
+      case 'wander': if (step(state, s, dt)) { s.task = null; s.wait = 2 + rnd(state) * 5; } break;
+      case 'gotoWork':
+        if (!getB(state, s.bid)) { s.bid = 0; s.task = null; break; }
+        if (step(state, s, dt)) { s.task = { k: 'work', ph: 'idle', w: 0.5, tile: -1 }; s.inside = true; }
+        break;
+      case 'work': updateWork(state, s, dt); break;
+      case 'carry': updateCarry(state, s, dt); break;
+      case 'build': updateBuild(state, s, dt, ev); break;
+    }
+  }
+  state.asg += dt;
+  if (state.asg >= 0.5) { state.asg = 0; assign(state); }
+  state.sec += dt;
+  while (state.sec >= 1) { state.sec -= 1; everySecond(state, ev); }
+  return ev;
+}

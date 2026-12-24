@@ -1,0 +1,350 @@
+// Pętla gry, sterowanie dotykiem, interfejs i zapis.
+import * as sim from './sim.js';
+import { B, BUILD_ORDER, GOOD_NAMES } from './defs.js';
+import { render, drawBuilding, drawGood, T } from './render.js';
+
+const SAVE_KEY = 'osada.save.v1';
+const $ = (id) => document.getElementById(id);
+const canvas = $('c'), ctx = canvas.getContext('2d');
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+
+let state;
+const cam = { x: 0, y: 0, z: 1.4 };
+const ui = { tool: null, selected: 0, anchor: -1 };
+let speed = 1, vw = 0, vh = 0;
+
+// ---------- zapis ----------
+function save() { try { localStorage.setItem(SAVE_KEY, sim.serialize(state)); } catch (e) { /* brak miejsca: gra toczy się dalej */ } }
+function load() {
+  try { const s = localStorage.getItem(SAVE_KEY); if (s) return sim.deserialize(s); } catch (e) { console.warn(e); }
+  return null;
+}
+function start(s) {
+  state = s;
+  const hq = sim.hqOf(state);
+  cam.x = (hq.x + 0.5) * T; cam.y = (hq.y + 0.5) * T;
+  ui.tool = null; ui.selected = 0; ui.anchor = -1;
+  refreshAll();
+}
+
+// ---------- ikony ----------
+function icon(draw, w, h, cls) {
+  const c = el('canvas', cls); c.width = w * 3; c.height = h * 3;
+  const g = c.getContext('2d'); g.scale(3, 3); draw(g);
+  return c;
+}
+const goodIcon = (g, s = 20) => icon((c) => drawGood(c, g, s / 2, s / 2, s), s, s);
+
+// ---------- pasek zasobów ----------
+const resEls = {};
+for (const g of ['log', 'plank', 'stone', 'food', 'pop']) {
+  const r = el('div', 'r'); r.append(goodIcon(g), (resEls[g] = el('span', null, '0')));
+  resEls[g + 'Box'] = r; $('res').append(r);
+}
+function refreshHud() {
+  const o = sim.hqOf(state).out;
+  for (const g of ['log', 'plank', 'stone', 'food']) resEls[g].textContent = o[g] || 0;
+  resEls.pop.textContent = `${state.settlers.length}/${sim.housingOf(state)}`;
+  resEls.foodBox.classList.toggle('low', state.hungry || (o.food || 0) < 3);
+  const g = sim.GOALS[state.goal];
+  const goal = $('goal');
+  if (g) { if (goal.dataset.t !== g.t) { goal.dataset.t = g.t; goal.replaceChildren(el('small', null, 'Cel'), g.t); } }
+  else if (goal.dataset.t !== '') { goal.dataset.t = ''; goal.replaceChildren(); }
+}
+
+// ---------- pasek budowania ----------
+const toolBtns = {};
+function addTool(key, name, drawIcon, cost) {
+  const b = el('button');
+  b.append(icon(drawIcon, 46, 40, 'ic'), el('div', 'nm', name));
+  const c = el('div', 'cost');
+  for (const g in cost || {}) { const s = el('span'); s.append(String(cost[g]), goodIcon(g, 13)); c.append(s); }
+  b.append(c);
+  b.onclick = () => setTool(ui.tool === key ? null : key);
+  toolBtns[key] = b; $('bar').append(b);
+}
+addTool('road', 'Droga', (c) => {
+  c.fillStyle = '#9c7d4c'; c.beginPath(); c.roundRect(4, 13, 38, 16, 8); c.fill();
+  c.fillStyle = '#d3b27a'; c.beginPath(); c.roundRect(5.5, 14.5, 35, 13, 6.5); c.fill();
+});
+for (const t of BUILD_ORDER) addTool(t, B[t].short, (c) => drawBuilding(c, t, 23, 37, 32), B[t].cost);
+addTool('remove', 'Wyburz', (c) => {
+  c.strokeStyle = '#b5483a'; c.lineWidth = 5; c.lineCap = 'round';
+  c.beginPath(); c.moveTo(14, 11); c.lineTo(32, 29); c.moveTo(32, 11); c.lineTo(14, 29); c.stroke();
+});
+
+function setTool(t) {
+  ui.tool = t; ui.anchor = -1;
+  if (t) select(0);
+  for (const k in toolBtns) toolBtns[k].classList.toggle('on', k === t);
+  const hint = $('hint');
+  hint.hidden = !t;
+  if (!t) return;
+  const text = t === 'road' ? 'Stuknij początek i koniec drogi'
+    : t === 'remove' ? 'Stuknij budynek lub drogę do usunięcia'
+    : `Stuknij miejsce: ${B[t].name}`;
+  const x = el('button', null, 'Gotowe'); x.onclick = () => setTool(null);
+  hint.replaceChildren(text, x);
+}
+
+// ---------- komunikaty ----------
+let toastTimer = 0;
+function toast(msg, ms = 2200) {
+  const t = $('toast'); t.textContent = msg; t.classList.add('on');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), ms);
+}
+function handleEvents(ev) {
+  for (const e of ev) {
+    if (e.k === 'built') toast(`Gotowe: ${B[e.type].name}`);
+    else if (e.k === 'hungry') toast('Brakuje żywności! Osadnicy pracują wolniej.', 3500);
+    else if (e.k === 'goal') toast(e.last ? 'Wszystkie cele osiągnięte. Osada kwitnie!' : `Cel osiągnięty: ${e.t}`, 3500);
+  }
+}
+
+// ---------- panel budynku ----------
+function statusOf(b) {
+  const d = B[b.type];
+  if (!b.built) {
+    const miss = Object.entries(d.cost).filter(([g, n]) => (b.del[g] || 0) < n).map(([g, n]) => `${GOOD_NAMES[g]} ${b.del[g] || 0}/${n}`);
+    if (miss.length) return [`Budowa: czeka na ${miss.join(', ')}`, false];
+    if (b.prog > 0) return [`Budowa trwa (${Math.round(b.prog * 100)}%)`, false];
+    return ['Budowa: czeka na budowniczego', false];
+  }
+  if (b.type === 'hq') return [`Osadnicy: ${state.settlers.length} z ${sim.housingOf(state)} miejsc`, false];
+  if (b.type === 'house') return ['Zamieszkany', false];
+  if (!b.worker) return ['Czeka na wolnego osadnika', true];
+  if (b.st === 'nores') return [{ woodcutter: 'Brak dorosłych drzew w zasięgu', quarry: 'Brak skał w zasięgu', farm: 'Brak miejsca na pola', forester: 'Brak miejsca na sadzonki' }[b.type], true];
+  if (b.st === 'full') return ['Pełno: czeka na odbiór towaru', false];
+  if (b.st === 'noinput') return ['Czeka na pnie', false];
+  return ['Pracuje', false];
+}
+function select(id) {
+  ui.selected = id;
+  $('info').hidden = !id;
+  if (id) refreshInfo(true);
+}
+function refreshInfo(rebuild) {
+  const b = ui.selected && sim.getB(state, ui.selected);
+  const info = $('info');
+  if (!b) { if (ui.selected) select(0); return; }
+  const [text, warn] = statusOf(b);
+  const stock = { ...b.out };
+  for (const g in b.inp) stock[g] = (stock[g] || 0) + b.inp[g];
+  const sig = text + JSON.stringify(stock);
+  if (!rebuild && info.dataset.sig === sig) return;
+  info.dataset.sig = sig;
+  const st = el('p', 'st' + (warn ? ' warn' : ''), text);
+  const kids = [el('h3', null, B[b.type].name), el('p', null, B[b.type].desc), st];
+  if (b.built && b.type !== 'house') {
+    const row = el('div', 'stock');
+    for (const g in stock) if (stock[g] > 0 || b.type === 'hq') { const s = el('span'); s.append(goodIcon(g, 18), String(stock[g])); row.append(s); }
+    if (row.children.length) kids.push(row);
+  }
+  const row = el('div', 'row');
+  if (b.type !== 'hq') {
+    const del = el('button', 'danger', 'Wyburz');
+    del.onclick = () => { if (confirm(`Wyburzyć: ${B[b.type].name}?`)) { sim.removeAt(state, b.x, b.y); select(0); } };
+    row.append(del);
+  }
+  const close = el('button', null, 'Zamknij'); close.onclick = () => select(0);
+  row.append(close); kids.push(row);
+  info.replaceChildren(...kids);
+}
+
+// ---------- stuknięcie w mapę ----------
+function screenToTile(sx, sy) {
+  const wx = cam.x + (sx - vw / 2) / cam.z, wy = cam.y + (sy - vh / 2) / cam.z;
+  return [Math.floor(wx / T), Math.floor(wy / T)];
+}
+function tap(sx, sy) {
+  const [x, y] = screenToTile(sx, sy);
+  if (!sim.inMap(x, y)) return;
+  const i = sim.idx(x, y), t = ui.tool;
+  if (t === 'road') {
+    if (!sim.canRoadTile(state, i)) return toast('Tu nie da się poprowadzić drogi');
+    const n = sim.placeRoad(state, ui.anchor < 0 ? i : ui.anchor, i);
+    if (n < 0) return toast('Nie da się połączyć tych miejsc drogą');
+    ui.anchor = i;
+  } else if (t === 'remove') {
+    const id = state.bld[i];
+    if (id) {
+      const b = sim.getB(state, id);
+      if (b.type === 'hq') return toast('Magazynu głównego nie można wyburzyć');
+      if (!confirm(`Wyburzyć: ${B[b.type].name}?`)) return;
+    }
+    if (!sim.removeAt(state, x, y)) toast('Tu nie ma nic do usunięcia');
+  } else if (t) {
+    const r = sim.canPlace(state, t, x, y);
+    if (!r.ok) return toast(r.why);
+    const b = sim.place(state, t, x, y);
+    setTool(null);
+    select(b.id);
+  } else {
+    select(state.bld[i] || 0);
+  }
+}
+
+// ---------- kamera i dotyk ----------
+function clampCam() {
+  cam.z = Math.min(3.2, Math.max(0.45, cam.z));
+  cam.x = Math.min(sim.W * T, Math.max(0, cam.x));
+  cam.y = Math.min(sim.H * T, Math.max(0, cam.y));
+}
+function zoomAt(sx, sy, f) {
+  const wx = cam.x + (sx - vw / 2) / cam.z, wy = cam.y + (sy - vh / 2) / cam.z;
+  cam.z = Math.min(3.2, Math.max(0.45, cam.z * f));
+  cam.x = wx - (sx - vw / 2) / cam.z; cam.y = wy - (sy - vh / 2) / cam.z;
+  clampCam();
+}
+const pts = new Map();
+let moved = false, pinch = 0, downAt = 0;
+canvas.addEventListener('pointerdown', (e) => {
+  canvas.setPointerCapture(e.pointerId);
+  pts.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY });
+  if (pts.size === 1) { moved = false; downAt = performance.now(); }
+  else { moved = true; pinch = 0; }
+});
+canvas.addEventListener('pointermove', (e) => {
+  const p = pts.get(e.pointerId);
+  if (!p) return;
+  const dx = e.clientX - p.x, dy = e.clientY - p.y;
+  p.x = e.clientX; p.y = e.clientY;
+  if (pts.size === 1) {
+    if (!moved && Math.hypot(p.x - p.sx, p.y - p.sy) > 9) moved = true;
+    if (moved) { cam.x -= dx / cam.z; cam.y -= dy / cam.z; clampCam(); }
+  } else if (pts.size === 2) {
+    const [a, b] = [...pts.values()];
+    const d = Math.hypot(a.x - b.x, a.y - b.y), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    if (pinch) zoomAt(mx, my, d / pinch);
+    cam.x -= dx / 2 / cam.z; cam.y -= dy / 2 / cam.z; clampCam();
+    pinch = d;
+  }
+});
+const up = (e) => {
+  const p = pts.get(e.pointerId);
+  if (!p) return;
+  pts.delete(e.pointerId);
+  pinch = 0;
+  if (e.type === 'pointerup' && pts.size === 0 && !moved && performance.now() - downAt < 600) tap(p.x, p.y);
+};
+canvas.addEventListener('pointerup', up);
+canvas.addEventListener('pointercancel', up);
+canvas.addEventListener('wheel', (e) => { e.preventDefault(); zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
+document.addEventListener('gesturestart', (e) => e.preventDefault());
+document.addEventListener('contextmenu', (e) => e.preventDefault());
+
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  vw = window.innerWidth; vh = window.innerHeight;
+  canvas.width = Math.round(vw * dpr); canvas.height = Math.round(vh * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+window.addEventListener('resize', resize);
+
+// ---------- prędkość i menu ----------
+const SPEEDS = [1, 2, 3, 0];
+function setSpeed(v) { speed = v; $('speed').textContent = v ? v + '×' : '❚❚'; }
+$('speed').onclick = () => setSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]);
+
+function modal(...kids) { $('sheet').replaceChildren(...kids); $('modal').hidden = false; }
+function closeModal() { $('modal').hidden = true; }
+$('modal').addEventListener('click', (e) => { if (e.target === $('modal')) closeModal(); });
+const btn = (text, fn, cls) => { const b = el('button', cls, text); b.onclick = fn; return b; };
+function html(tag, markup) { const e = el(tag); e.innerHTML = markup; return e; }
+
+function showHelp() {
+  const start = el('div', 'col'); start.append(btn('Zaczynamy', closeModal));
+  modal(
+    el('h2', null, 'Witaj w Osadzie'),
+    html('ul', `
+      <li><b>Mapa:</b> przesuwaj jednym palcem, przybliżaj dwoma.</li>
+      <li><b>Budowanie:</b> wybierz budynek z dolnego paska i stuknij miejsce na mapie. Osadnicy sami przyniosą materiały i go postawią.</li>
+      <li><b>Drogi:</b> są darmowe, a osadnicy chodzą po nich szybciej. Stuknij początek, potem koniec.</li>
+      <li><b>Drewno:</b> drwal ścina drzewa, tartak robi z pni deski. Leśniczy sadzi nowy las.</li>
+      <li><b>Ludzie:</b> domy dają miejsce nowym osadnikom, a farma ich żywi. Każdy budynek produkcyjny potrzebuje jednego pracownika, reszta nosi towary.</li>
+      <li><b>Wykrzyknik</b> nad budynkiem oznacza kłopot. Stuknij budynek, żeby zobaczyć jaki.</li>
+    </ul>`),
+    el('p', null, 'Gra zapisuje się sama na tym telefonie. W menu możesz też wyeksportować zapis do pliku.'),
+    start,
+  );
+}
+function showGoals() {
+  const ol = el('ol');
+  sim.GOALS.forEach((g, i) => ol.append(el('li', i < state.goal ? 'done' : i === state.goal ? 'cur' : null, g.t)));
+  const c = el('div', 'col'); c.append(btn('Wróć', showMenu, 'ghost'));
+  modal(el('h2', null, 'Cele'), ol, c);
+}
+function showMenu() {
+  const sp = el('div', 'speed');
+  for (const v of [0, 1, 2, 3]) sp.append(btn(v ? v + '×' : 'Pauza', () => { setSpeed(v); showMenu(); }, speed === v ? 'on' : null));
+  const c = el('div', 'col');
+  c.append(
+    btn('Cele', showGoals),
+    btn('Jak grać', showHelp),
+    btn('Eksportuj zapis do pliku', exportSave),
+    btn('Wczytaj zapis z pliku', () => $('file').click()),
+    btn('Nowa gra', () => {
+      if (!confirm('Zacząć nową grę? Obecna osada zostanie usunięta.')) return;
+      start(sim.newGame()); save(); closeModal(); toast('Nowa osada założona');
+    }, 'danger'),
+    btn('Wróć do gry', closeModal, 'ghost'),
+  );
+  modal(el('h2', null, 'Osada'), el('p', null, 'Prędkość gry'), sp, c);
+}
+$('menuBtn').onclick = showMenu;
+
+async function exportSave() {
+  save();
+  const name = `osada-zapis-${new Date().toISOString().slice(0, 10)}.json`;
+  const data = sim.serialize(state);
+  try {
+    const file = new File([data], name, { type: 'application/json' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file] }); return; }
+  } catch (e) { if (e && e.name === 'AbortError') return; }
+  const a = el('a'); a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' })); a.download = name;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+$('file').addEventListener('change', async (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  try {
+    const s = sim.deserialize(await f.text());
+    if (!confirm('Wczytać ten zapis? Obecna osada zostanie zastąpiona.')) return;
+    start(s); save(); closeModal(); toast('Zapis wczytany');
+  } catch (err) { alert('Tego pliku nie da się wczytać: to nie jest zapis Osady.'); }
+});
+
+// ---------- pętla ----------
+const DT = 1 / 30;
+let last = performance.now(), acc = 0, hudAt = 0, saveAt = 0;
+function refreshAll() { refreshHud(); if (ui.selected) refreshInfo(true); setTool(ui.tool); }
+function frame(now) {
+  const real = Math.min(0.25, (now - last) / 1000);
+  last = now;
+  if (speed && $('modal').hidden) {
+    acc += real * speed;
+    const ev = [];
+    let n = 0;
+    while (acc >= DT && n++ < 30) { sim.tick(state, DT, ev); acc -= DT; }
+    if (acc > DT) acc = 0;
+    if (ev.length) handleEvents(ev);
+  }
+  render(ctx, state, cam, vw, vh, ui, now);
+  if (now - hudAt > 250) { hudAt = now; refreshHud(); if (ui.selected) refreshInfo(false); }
+  if (now - saveAt > 10000) { saveAt = now; save(); }
+  requestAnimationFrame(frame);
+}
+
+document.addEventListener('visibilitychange', () => { if (document.hidden) save(); else last = performance.now(); });
+window.addEventListener('pagehide', save);
+
+resize();
+const loaded = load();
+start(loaded || sim.newGame());
+if (!loaded) showHelp();
+requestAnimationFrame(frame);
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+window.__osada = { get state() { return state; }, sim, cam, ui };

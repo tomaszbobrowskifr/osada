@@ -1,0 +1,112 @@
+:root {
+  --wood: #3b2a16;
+  --wood2: #5a3f22;
+  --paper: #f3e6c8;
+  --paper2: #e6d3a6;
+  --gold: #f2c230;
+  --red: #b5483a;
+  --st: env(safe-area-inset-top, 0px);
+  --sb: env(safe-area-inset-bottom, 0px);
+  --sl: env(safe-area-inset-left, 0px);
+  --sr: env(safe-area-inset-right, 0px);
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
+html, body {
+  margin: 0; height: 100%; overflow: hidden; background: #4f93c4;
+  font-family: "Avenir Next", "Segoe UI", system-ui, sans-serif; color: var(--wood);
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  overscroll-behavior: none; position: fixed; inset: 0;
+}
+canvas#c { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; display: block; }
+button { font: inherit; color: inherit; border: 0; cursor: pointer; touch-action: manipulation; }
+
+#top {
+  position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 6px;
+  padding: calc(var(--st) + 6px) calc(var(--sr) + 8px) 6px calc(var(--sl) + 8px);
+  background: linear-gradient(#3b2a16f2, #3b2a16d9); color: var(--paper);
+  border-bottom: 2px solid #20150a;
+}
+#res { flex: 1; display: flex; gap: 10px; align-items: center; font-weight: 700; font-size: 15px; font-variant-numeric: tabular-nums; min-width: 0; }
+#res .r { display: flex; align-items: center; gap: 3px; }
+#res .r.low { color: #ff9b8a; }
+#res canvas { width: 20px; height: 20px; }
+#top button {
+  min-width: 40px; height: 36px; border-radius: 9px; background: var(--wood2); color: var(--paper);
+  font-weight: 700; font-size: 15px; border: 1px solid #7a5a34;
+}
+#top button:active { background: #7a5a34; }
+
+#goal {
+  position: absolute; left: calc(var(--sl) + 8px); top: calc(var(--st) + 56px); max-width: 72%;
+  background: #f3e6c8e6; border: 1.5px solid var(--wood2); border-radius: 10px; padding: 5px 10px;
+  font-size: 13px; font-weight: 600; pointer-events: none;
+}
+#goal small { display: block; font-weight: 700; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: #8a6a3b; }
+#goal:empty { display: none; }
+
+#toast {
+  position: absolute; left: 50%; top: calc(var(--st) + 110px); transform: translateX(-50%);
+  background: var(--wood); color: var(--paper); padding: 9px 16px; border-radius: 20px; font-size: 14px; font-weight: 600;
+  opacity: 0; transition: opacity .25s; pointer-events: none; max-width: 88%; text-align: center; border: 1.5px solid var(--gold);
+}
+#toast.on { opacity: 1; }
+
+#bottom { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; pointer-events: none; }
+#bottom > * { pointer-events: auto; }
+#hint {
+  align-self: center; margin-bottom: 8px; background: var(--gold); color: var(--wood); border-radius: 20px;
+  padding: 7px 8px 7px 14px; font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 10px;
+  border: 1.5px solid var(--wood); max-width: 94%;
+}
+#hint button { background: var(--wood); color: var(--paper); border-radius: 14px; padding: 5px 12px; font-size: 13px; font-weight: 700; white-space: nowrap; }
+#info {
+  margin: 0 calc(var(--sr) + 8px) 8px calc(var(--sl) + 8px); background: var(--paper); border: 2px solid var(--wood2);
+  border-radius: 14px; padding: 10px 12px; box-shadow: 0 4px 14px #0005;
+}
+#info h3 { margin: 0 0 2px; font-size: 17px; }
+#info p { margin: 2px 0; font-size: 14px; }
+#info .st { font-weight: 700; }
+#info .st.warn { color: var(--red); }
+#info .stock { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 4px; font-weight: 700; font-size: 14px; }
+#info .stock span { display: flex; align-items: center; gap: 3px; }
+#info .stock canvas { width: 18px; height: 18px; }
+#info .row { display: flex; gap: 8px; margin-top: 8px; }
+#info .row button, .sheet button {
+  flex: 1; padding: 10px; border-radius: 10px; background: var(--wood2); color: var(--paper); font-weight: 700; font-size: 15px;
+}
+#info .row button.danger, .sheet button.danger { background: var(--red); }
+
+#bar {
+  display: flex; gap: 6px; overflow-x: auto; touch-action: pan-x; scrollbar-width: none;
+  padding: 8px calc(var(--sr) + 8px) calc(var(--sb) + 8px) calc(var(--sl) + 8px);
+  background: linear-gradient(#3b2a16d9, #3b2a16f2); border-top: 2px solid #20150a;
+}
+#bar::-webkit-scrollbar { display: none; }
+#bar button {
+  flex: 0 0 auto; width: 78px; padding: 4px 2px 5px; border-radius: 11px; background: var(--paper);
+  border: 2px solid var(--paper2); display: flex; flex-direction: column; align-items: center; gap: 1px;
+}
+#bar button.on { border-color: var(--gold); background: #fff6dc; box-shadow: 0 0 0 2px var(--gold); }
+#bar button:active { background: var(--paper2); }
+#bar canvas.ic { width: 46px; height: 40px; }
+#bar .nm { font-size: 11.5px; font-weight: 700; line-height: 1.1; }
+#bar .cost { display: flex; gap: 5px; font-size: 11px; font-weight: 700; height: 15px; align-items: center; color: #6b5433; }
+#bar .cost span { display: flex; align-items: center; gap: 1px; }
+#bar .cost canvas { width: 13px; height: 13px; }
+
+#modal { position: absolute; inset: 0; background: #0008; display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 5; }
+.sheet {
+  background: var(--paper); border: 2px solid var(--wood2); border-radius: 16px; padding: 16px; width: 100%; max-width: 380px;
+  max-height: 86%; overflow-y: auto; box-shadow: 0 8px 30px #0008; -webkit-user-select: text; user-select: text;
+}
+.sheet h2 { margin: 0 0 8px; font-size: 21px; }
+.sheet p, .sheet li { font-size: 14.5px; line-height: 1.4; margin: 6px 0; }
+.sheet ol, .sheet ul { padding-left: 20px; margin: 6px 0; }
+.sheet li.done { color: #7c8a55; text-decoration: line-through; }
+.sheet li.cur { font-weight: 700; }
+.sheet .col { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.sheet .col button { flex: none; }
+.sheet button.ghost { background: transparent; color: var(--wood); border: 2px solid var(--wood2); }
+.sheet .speed { display: flex; gap: 6px; }
+.sheet .speed button.on { background: var(--gold); color: var(--wood); }
