@@ -4,8 +4,9 @@ import { B } from './defs.js';
 export const W = 48, H = 48, N = W * H;
 export const CAP = 4;            // ile towaru mieści się w budynku produkcyjnym
 const BUILD_TIME = 6;            // sekundy pracy budowniczego
-const SAWMILL_IN = 3;
-const EAT_PERIOD = 75;           // sekundy na jedną porcję żywności na osadnika
+const PROC_IN = 3;             // ile surowca czeka w budynku przetwórczym
+const GOALS_V = 2;
+const EAT_PERIOD = 60;           // sekundy na jedną porcję żywności na osadnika
 const GROW_PERIOD = 25;          // co ile sekund może przybyć osadnik
 const FIELD_GROW = 2.5;          // przyrost pola na sekundę (do 100)
 const SAPLING_TIME = 120;
@@ -15,13 +16,18 @@ const has = (s, type) => s.buildings.some(b => b.type === type && b.built);
 export const GOALS = [
   { t: 'Postaw chatę drwala', f: s => has(s, 'woodcutter') },
   { t: 'Postaw tartak', f: s => has(s, 'sawmill') },
-  { t: 'Postaw leśniczówkę, żeby las odrastał', f: s => has(s, 'forester') },
   { t: 'Postaw kamieniołom', f: s => has(s, 'quarry') },
-  { t: 'Postaw farmę', f: s => has(s, 'farm') },
   { t: 'Postaw dom', f: s => has(s, 'house') },
+  { t: 'Postaw chatę rybaka nad wodą', f: s => has(s, 'fisher') },
+  { t: 'Postaw leśniczówkę, żeby las odrastał', f: s => has(s, 'forester') },
+  { t: 'Postaw farmę', f: s => has(s, 'farm') },
+  { t: 'Postaw młyn', f: s => has(s, 'mill') },
+  { t: 'Postaw piekarnię', f: s => has(s, 'bakery') },
   { t: 'Osiągnij 12 osadników', f: s => s.settlers.length >= 12 },
   { t: 'Zgromadź 20 desek i 20 kamieni', f: s => { const o = hqOf(s).out; return o.plank >= 20 && o.stone >= 20; } },
   { t: 'Osiągnij 25 osadników', f: s => s.settlers.length >= 25 },
+  { t: 'Zgromadź 30 porcji żywności', f: s => hqOf(s).out.food >= 30 },
+  { t: 'Osiągnij 40 osadników', f: s => s.settlers.length >= 40 },
 ];
 
 // ---------- losowość ----------
@@ -97,13 +103,17 @@ function genMap(s) {
       const i = idx(x, y); s.terrain[i] = 0; s.tree[i] = 0; s.rock[i] = 0; fn(i, x, y);
     }
   };
+  // staw blisko magazynu, żeby rybak miał gdzie łowić
+  for (let y = cy - 10; y <= cy - 6; y++) for (let x = cx; x <= cx + 4; x++) {
+    if (Math.hypot(x - cx - 2, y - cy + 8) <= 2.3) { const i = idx(x, y); s.terrain[i] = 1; s.tree[i] = 0; s.rock[i] = 0; }
+  }
   blob(cx - 9, cy - 2, 4, (i) => { s.tree[i] = 1; });
   blob(cx + 7, cy + 3, 2, (i, x, y) => { s.rock[i] = 12 + Math.floor(hash2(x, y, seed) * 6); });
 }
 
 export function newGame(seed = (Math.random() * 2 ** 31) | 0) {
   const s = {
-    v: 1, seed, rng: seed | 0, time: 0, nextId: 1,
+    v: 1, gv: GOALS_V, seed, rng: seed | 0, time: 0, nextId: 1,
     terrain: mk(N), tree: mk(N), rock: mk(N), road: mk(N), field: mk(N), bld: mk(N),
     buildings: [], settlers: [], eat: 0, grow: 0, hungry: false, goal: 0, sec: 0, asg: 0,
   };
@@ -112,7 +122,7 @@ export function newGame(seed = (Math.random() * 2 ** 31) | 0) {
   s._bm = new Map();
   const hq = addBuilding(s, 'hq', cx, cy);
   hq.built = true;
-  hq.out = { log: 0, plank: 24, stone: 12, food: 12 };
+  hq.out = { log: 0, plank: 24, stone: 12, grain: 0, flour: 0, food: 30 };
   for (let i = 0; i < 5; i++) addSettler(s, cx + 0.5 + (i - 2) * 0.45, cy + 1.5);
   derive(s);
   return s;
@@ -124,6 +134,7 @@ export function serialize(state) {
 export function deserialize(str) {
   const s = JSON.parse(str);
   if (!s || s.v !== 1 || !Array.isArray(s.terrain) || s.terrain.length !== N || !s.buildings?.length) throw new Error('Nieprawidłowy zapis gry');
+  if (s.gv !== GOALS_V) { s.gv = GOALS_V; s.goal = 0; }   // lista celów się zmieniła: przelicz od początku
   derive(s);
   return s;
 }
@@ -264,6 +275,16 @@ export function removeAt(state, x, y) {
   return null;
 }
 
+/** Wstrzymuje lub wznawia pracę budynku. Wstrzymany zwalnia pracownika do noszenia towarów. */
+export function setPaused(state, b, paused) {
+  b.paused = !!paused;
+  if (paused) releaseWorker(state, b);
+}
+function releaseWorker(state, b) {
+  for (const s of state.settlers) if (s.bid === b.id) { s.bid = 0; s.task = null; s.inside = false; s.carry = null; s.path = []; s.wait = 0.5; }
+  b.worker = 0; b.st = '';
+}
+
 // ---------- ruch ----------
 function step(state, s, dt) {
   if (!s.path || !s.path.length) return true;
@@ -308,7 +329,8 @@ function clearAround(state, x, y) {
   }
   return true;
 }
-const ACT_TIME = { chop: 3, mine: 4, harvest: 2, sow: 2, plant: 2.5 };
+const ACT_TIME = { chop: 3, mine: 4, harvest: 2, sow: 2, plant: 2.5, fish: 7 };
+const nearWater = (state, x, y) => [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => inMap(x + dx, y + dy) && state.terrain[idx(x + dx, y + dy)] === 1);
 
 function chooseWork(state, b, s) {
   const r = B[b.type].radius;
@@ -325,7 +347,7 @@ function chooseWork(state, b, s) {
       return t < 0 ? 'nores' : { tile: t, act: 'mine' };
     }
     case 'farm': {
-      if ((b.out.food || 0) >= CAP) return 'full';
+      if ((b.out.grain || 0) >= CAP) return 'full';
       let fields = 0;
       const ripe = scan(state, b, r, (i) => { if (state.field[i]) fields++; return state.field[i] >= 100 && free(i); });
       if (ripe >= 0) return { tile: ripe, act: 'harvest' };
@@ -334,6 +356,11 @@ function chooseWork(state, b, s) {
         if (t >= 0) return { tile: t, act: 'sow' };
       }
       return fields ? 'ok' : 'nores';
+    }
+    case 'fisher': {
+      if ((b.out.food || 0) >= CAP) return 'full';
+      const t = scan(state, b, r, (i, x, y) => state.terrain[i] === 0 && !state.bld[i] && state._reach[i] && nearWater(state, x, y) && free(i));
+      return t < 0 ? 'nores' : { tile: t, act: 'fish' };
     }
     case 'forester': {
       const t = scan(state, b, r, (i, x, y) => freeGrass(state, i) && clearAround(state, x, y) && free(i));
@@ -348,7 +375,8 @@ function finishAct(state, s, t) {
   switch (t.act) {
     case 'chop': if (state.tree[i] === 1) { state.tree[i] = 0; s.carry = 'log'; } break;
     case 'mine': if (state.rock[i] > 0) { state.rock[i]--; s.carry = 'stone'; } break;
-    case 'harvest': if (state.field[i] >= 100) { state.field[i] = 1; s.carry = 'food'; } break;
+    case 'harvest': if (state.field[i] >= 100) { state.field[i] = 1; s.carry = 'grain'; } break;
+    case 'fish': s.carry = 'food'; break;
     case 'sow': if (freeGrass(state, i)) state.field[i] = 1; break;
     case 'plant': if (freeGrass(state, i)) state.tree[i] = SAPLING_TIME; break;
   }
@@ -362,9 +390,10 @@ function updateWork(state, s, dt) {
     s.inside = true;
     t.w -= dt;
     if (t.w > 0) return;
-    if (b.type === 'sawmill') {
-      if ((b.out.plank || 0) >= CAP) { b.st = 'full'; t.w = 1; }
-      else if ((b.inp.log || 0) > 0) { b.st = 'ok'; t.ph = 'proc'; t.w = 5; }
+    const pr = B[b.type].proc;
+    if (pr) {
+      if ((b.out[pr.out] || 0) >= CAP) { b.st = 'full'; t.w = 1; }
+      else if ((b.inp[pr.in] || 0) > 0) { b.st = 'ok'; t.ph = 'proc'; t.w = pr.time; }
       else { b.st = 'noinput'; t.w = 0.5; }
       return;
     }
@@ -375,7 +404,7 @@ function updateWork(state, s, dt) {
     b.st = 'ok'; t.ph = 'go'; t.tile = job.tile; t.act = job.act; s.path = path; s.inside = false;
   } else if (t.ph === 'proc') {
     t.w -= dt;
-    if (t.w <= 0) { b.inp.log--; b.out.plank = (b.out.plank || 0) + 1; t.ph = 'idle'; t.w = 0.3; }
+    if (t.w <= 0) { const pr = B[b.type].proc; b.inp[pr.in]--; b.out[pr.out] = (b.out[pr.out] || 0) + pr.n; t.ph = 'idle'; t.w = 0.3; }
   } else if (t.ph === 'go') {
     if (step(state, s, dt)) { t.ph = 'act'; t.w = ACT_TIME[t.act]; }
   } else if (t.ph === 'act') {
@@ -417,11 +446,13 @@ function updateCarry(state, s, dt) {
     if (!t.noinc) dst.inc[g] = Math.max(0, (dst.inc[g] || 0) - 1);
     if (dst.type === 'hq') dst.out[g] = (dst.out[g] || 0) + 1;
     else if (!dst.built) dst.del[g] = (dst.del[g] || 0) + 1;
-    else if (dst.type === 'sawmill' && g === 'log') dst.inp[g] = (dst.inp[g] || 0) + 1;
+    else if (B[dst.type].proc && g === B[dst.type].proc.in) dst.inp[g] = (dst.inp[g] || 0) + 1;
     else dst.out[g] = (dst.out[g] || 0) + 1;
     s.carry = null; s.task = null; s.wait = 0.2;
   }
 }
+// kolejność obsadzania budynków pracownikami: najpierw to, bez czego osada staje
+const STAFF_ORDER = ['woodcutter', 'sawmill', 'fisher', 'quarry', 'farm', 'mill', 'bakery', 'forester'];
 const matsDone = (b) => Object.entries(B[b.type].cost).every(([g, n]) => (b.del[g] || 0) >= n);
 
 function updateBuild(state, s, dt, ev) {
@@ -455,9 +486,11 @@ function assign(state) {
     const s = take(b.x, b.y);
     if (send(s, idx(b.x, b.y))) { s.task = { k: 'build', b: b.id, ph: 'go' }; b.builder = s.id; }
   }
-  // 2. dostawy do budów i tartaków
-  for (const b of state.buildings) {
-    const needs = !b.built ? B[b.type].cost : b.type === 'sawmill' ? { log: SAWMILL_IN } : null;
+  // 2. dostawy do budów i budynków przetwórczych
+  const KEY = ['sawmill', 'woodcutter', 'quarry'];   // bez nich osada staje, więc dostają materiały pierwsze
+  const order = [...state.buildings].sort((x, y) => (y.built ? -1 : KEY.indexOf(y.type)) - (x.built ? -1 : KEY.indexOf(x.type)));
+  for (const b of order) {
+    const needs = !b.built ? B[b.type].cost : B[b.type].proc && !b.paused ? { [B[b.type].proc.in]: PROC_IN } : null;
     if (!needs) continue;
     for (const g in needs) {
       let need = needs[g] - (b.built ? (b.inp[g] || 0) : (b.del[g] || 0)) - (b.inc[g] || 0);
@@ -478,28 +511,38 @@ function assign(state) {
       }
     }
   }
-  // 3. pracownicy (zawsze zostaje przynajmniej jeden wolny osadnik)
-  for (const b of state.buildings) {
+  // 3. pracownicy (na każdych czterech pracowników zostaje przynajmniej jeden tragarz)
+  const rank = (b) => { const i = STAFF_ORDER.indexOf(b.type); return i < 0 ? STAFF_ORDER.length : i; };
+  const vacant = state.buildings.filter(b => b.built && B[b.type].worker && !b.worker && !b.paused).sort((x, y) => rank(x) - rank(y));
+  for (const b of vacant) {
+    const workers = state.settlers.filter(s => s.bid).length, rest = state.settlers.length - workers;
+    if (rest - 1 < Math.max(1, Math.ceil((workers + 1) / 4))) {
+      // brakuje ludzi: ważniejszy budynek przejmuje pracownika od najmniej ważnego
+      const donor = state.buildings.filter(o => o.worker && rank(o) > rank(b)).sort((x, y) => rank(y) - rank(x))[0];
+      if (donor) releaseWorker(state, donor);
+      break;
+    }
     if (!idle.length) return;
-    if (!b.built || !B[b.type].worker || b.worker) continue;
-    if (state.settlers.filter(s => !s.bid).length < 2) break;
     const s = take(b.x, b.y);
     if (send(s, idx(b.x, b.y))) { s.bid = b.id; b.worker = s.id; s.task = { k: 'gotoWork' }; }
   }
-  // 4. zwożenie towarów do magazynu
+  // 4. zwożenie towarów do magazynu: najpierw żywność, potem tam, gdzie zalega najwięcej
+  const jobs = [];
   for (const b of state.buildings) {
     if (b === hq || !b.built) continue;
     for (const g in b.out) {
-      let avail = (b.out[g] || 0) - (b.res[g] || 0);
-      while (avail > 0) {
-        if (!idle.length) return;
-        const s = take(b.x, b.y);
-        if (!send(s, idx(b.x, b.y))) break;
-        s.task = { k: 'carry', g, from: b.id, to: hq.id, ph: 'toSrc', noinc: true };
-        b.res[g] = (b.res[g] || 0) + 1;
-        avail--;
-      }
+      const avail = (b.out[g] || 0) - (b.res[g] || 0);
+      if (avail > 0) jobs.push({ b, g, avail, pri: avail + (g === 'food' ? 10 : 0) });
     }
+  }
+  while (jobs.length && idle.length) {
+    jobs.sort((x, y) => y.pri - x.pri);
+    const j = jobs[0], s = take(j.b.x, j.b.y);
+    if (!send(s, idx(j.b.x, j.b.y))) { jobs.shift(); continue; }
+    s.task = { k: 'carry', g: j.g, from: j.b.id, to: hq.id, ph: 'toSrc', noinc: true };
+    j.b.res[j.g] = (j.b.res[j.g] || 0) + 1;
+    j.pri--;
+    if (--j.avail <= 0) jobs.shift();
   }
 }
 
@@ -526,12 +569,17 @@ function everySecond(state, ev) {
   }
   if (++state.grow >= GROW_PERIOD) {
     state.grow = 0;
-    if (pop < housingOf(state) && !state.hungry && (hq.out.food || 0) >= 3) {
+    if (pop < housingOf(state) && !state.hungry && (hq.out.food || 0) >= 2) {
       hq.out.food--;
       addSettler(state, hq.x + 0.5, hq.y + 0.5);
       ev.push({ k: 'born' });
     }
   }
+  // koło ratunkowe: bez desek i bez działającego drwala z tartakiem osadnicy zbierają deski sami, powoli
+  if ((hq.out.plank || 0) === 0 && !(has(state, 'sawmill') && has(state, 'woodcutter'))) {
+    state.aid = (state.aid || 0) + 1;
+    if (state.aid >= 20) { state.aid = 0; hq.out.plank = 1; }
+  } else state.aid = 0;
   // cele
   while (state.goal < GOALS.length && GOALS[state.goal].f(state)) {
     ev.push({ k: 'goal', t: GOALS[state.goal].t, last: state.goal === GOALS.length - 1 });

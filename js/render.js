@@ -35,6 +35,16 @@ export function drawGood(ctx, g, x, y, s) {
     ctx.strokeStyle = '#9a6223'; ctx.beginPath();
     for (const dx of [-3, 0, 3]) { ctx.moveTo(dx - 1, -1.5); ctx.lineTo(dx + 1, 2.5); }
     ctx.stroke();
+  } else if (g === 'grain') {
+    ctx.strokeStyle = '#a9791f'; ctx.lineWidth = 1.3; ctx.beginPath();
+    for (const dx of [-4, 0, 4]) { ctx.moveTo(dx * 0.4, 7); ctx.lineTo(dx, -3); } ctx.stroke();
+    ctx.strokeStyle = OUT; ctx.lineWidth = 0.8;
+    for (const dx of [-4, 0, 4]) { ell(ctx, dx, -4, 1.8, 3.2, '#f0c53a'); ctx.stroke(); }
+    ctx.fillStyle = '#b5483a'; ctx.fillRect(-3, 2, 6, 1.8);
+  } else if (g === 'flour') {
+    poly(ctx, [-5, 6, -6, -2, -3, -5, 3, -5, 6, -2, 5, 6], '#f4efe2', OUT);
+    poly(ctx, [-3, -5, -4, -7.5, 4, -7.5, 3, -5], '#e0d8c2', OUT);
+    ctx.fillStyle = '#c9a66b'; ctx.fillRect(-2.5, 0, 5, 2);
   } else if (g === 'pop') {
     ctx.fillStyle = '#3f6fb5'; ctx.beginPath(); ctx.roundRect(-4, -1, 8, 8, 2); ctx.fill(); ctx.stroke();
     ell(ctx, 0, -4, 3.2, 3.2, '#f0c9a0'); ctx.stroke();
@@ -94,6 +104,33 @@ export function drawBuilding(ctx, type, cx, by, u, t = 0) {
       ctx.beginPath(); ctx.moveTo(-5, -9); ctx.lineTo(5, 0); ctx.moveTo(5, -9); ctx.lineTo(-5, 0); ctx.stroke();
       ctx.lineWidth = 1; ctx.strokeStyle = OUT; ctx.strokeRect(-5, -9, 10, 9);
       break;
+    case 'fisher':
+      box(ctx, 16, 10, '#a9825a', 9, '#3f78a8');
+      door(ctx, -2);
+      ctx.strokeStyle = '#5a3a1c'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(9, 0); ctx.lineTo(15, -17); ctx.stroke();
+      ctx.strokeStyle = OUT; ctx.lineWidth = 0.6; ctx.beginPath(); ctx.moveTo(15, -17); ctx.lineTo(15, -7); ctx.stroke();
+      ell(ctx, 15, -5.5, 2.8, 1.6, '#9fc4dd'); ctx.lineWidth = 0.8; ctx.stroke();
+      poly(ctx, [17.5, -5.5, 19.5, -7.2, 19.5, -3.8], '#9fc4dd', OUT);
+      break;
+    case 'mill':
+      poly(ctx, [-8, 0, -6, -19, 6, -19, 8, 0], '#e8dcc0', OUT);
+      poly(ctx, [-8, -19, 0, -27, 8, -19], '#8a5a2b', OUT);
+      door(ctx, 0, 5, 7);
+      ctx.save(); ctx.translate(0, -19); ctx.rotate(t * 0.9);
+      for (let i = 0; i < 4; i++) {
+        ctx.rotate(1.5708); ctx.strokeStyle = '#5a3a1c'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -14); ctx.stroke();
+        ctx.fillStyle = '#f4efe2'; ctx.fillRect(0.6, -14, 4, 9); ctx.strokeStyle = OUT; ctx.lineWidth = 0.7; ctx.strokeRect(0.6, -14, 4, 9);
+      }
+      ctx.restore(); ell(ctx, 0, -19, 1.6, 1.6, '#5a3a1c');
+      break;
+    case 'bakery':
+      ctx.fillStyle = '#9a8f84'; ctx.fillRect(-9, -25, 5, 10); ctx.strokeStyle = OUT; ctx.strokeRect(-9, -25, 5, 10);
+      { const k = (t * 0.6) % 1; ell(ctx, -6.5 + k * 3, -27 - k * 8, 2 + k * 2, 2 + k * 2, `rgba(255,255,255,${0.55 * (1 - k)})`); }
+      box(ctx, 20, 11, '#e9c98f', 9, '#a8552f');
+      door(ctx, -5); 
+      ctx.fillStyle = '#5a3a1c'; ctx.beginPath(); ctx.arc(4, -1, 4.5, 3.1416, 0); ctx.fill();
+      ctx.fillStyle = '#f2913a'; ctx.beginPath(); ctx.arc(4, -1, 3, 3.1416, 0); ctx.fill();
+      break;
     case 'house':
       ctx.fillStyle = '#8c6a4a'; ctx.fillRect(4, -22, 4, 8); ctx.strokeStyle = OUT; ctx.strokeRect(4, -22, 4, 8);
       box(ctx, 18, 11, '#f0e2c0', 10, '#d07a35');
@@ -149,7 +186,7 @@ function drawRock(ctx, x, y, amt) {
   poly(ctx, [3, 2, 5, -6, 11, -4, 12, 2], '#a3a9ae', '#4d5257');
   ctx.restore();
 }
-const TUNIC = { woodcutter: '#4f7a3a', forester: '#2f6b45', sawmill: '#8a5a2b', quarry: '#7d848a', farm: '#c9a227' };
+const TUNIC = { woodcutter: '#4f7a3a', forester: '#2f6b45', sawmill: '#8a5a2b', quarry: '#7d848a', farm: '#c9a227', fisher: '#3f78a8', mill: '#e8dcc0', bakery: '#f4efe2' };
 function drawSettler(ctx, state, s, t) {
   const px = s.x * T, py = s.y * T + 4;
   const moving = s.path && s.path.length > 0;
@@ -272,7 +309,7 @@ export function render(ctx, state, cam, vw, vh, ui, now) {
         const b = getB(state, bld[i]), cx = x * T + T / 2, by = y * T + T - 4;
         if (!b) continue;
         if (b.built) drawBuilding(ctx, b.type, cx, by, T, t); else drawSite(ctx, b, cx, by);
-        if (b.built && B[b.type].worker && (!b.worker || b.st === 'nores')) marks.push([cx, by - 34, b.worker ? '#d9534f' : '#e0a020']);
+        if (b.built && B[b.type].worker && !b.paused && (!b.worker || b.st === 'nores')) marks.push([cx, by - 34, b.worker ? '#d9534f' : '#e0a020']);
       }
     }
     const list = rows.get(y);

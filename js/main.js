@@ -127,15 +127,16 @@ function statusOf(b) {
   if (b.type === 'hq') {
     const pop = state.settlers.length, cap = sim.housingOf(state);
     const why = pop >= cap ? 'Brak wolnych miejsc: postaw dom, a przybędą nowi.'
-      : state.hungry || (b.out.food || 0) < 3 ? 'Za mało żywności, nowi osadnicy nie przybywają.'
+      : state.hungry || (b.out.food || 0) < 2 ? 'Za mało żywności, nowi osadnicy nie przybywają.'
       : 'Nowi osadnicy przybywają co pewien czas.';
     return [`Osadnicy: ${pop} z ${cap} miejsc. ${why}`, false];
   }
   if (b.type === 'house') return ['Zamieszkany', false];
+  if (b.paused) return ['Praca wstrzymana', false];
   if (!b.worker) return ['Czeka na wolnego osadnika', true];
-  if (b.st === 'nores') return [{ woodcutter: 'Brak dorosłych drzew w zasięgu', quarry: 'Brak skał w zasięgu', farm: 'Brak miejsca na pola', forester: 'Brak miejsca na sadzonki' }[b.type], true];
+  if (b.st === 'nores') return [{ woodcutter: 'Brak dorosłych drzew w zasięgu', quarry: 'Brak skał w zasięgu', farm: 'Brak miejsca na pola', forester: 'Brak miejsca na sadzonki', fisher: 'Brak brzegu wody w zasięgu' }[b.type], true];
   if (b.st === 'full') return ['Pełno: czeka na odbiór towaru', false];
-  if (b.st === 'noinput') return ['Czeka na pnie', false];
+  if (b.st === 'noinput') return [`Czeka na: ${GOOD_NAMES[d.proc.in]}`, false];
   return ['Pracuje', false];
 }
 function select(id) {
@@ -150,7 +151,7 @@ function refreshInfo(rebuild) {
   const [text, warn] = statusOf(b);
   const stock = { ...b.out };
   for (const g in b.inp) stock[g] = (stock[g] || 0) + b.inp[g];
-  const sig = text + JSON.stringify(stock);
+  const sig = text + JSON.stringify(stock) + !!b.paused;
   if (!rebuild && info.dataset.sig === sig) return;
   info.dataset.sig = sig;
   const st = el('p', 'st' + (warn ? ' warn' : ''), text);
@@ -165,6 +166,11 @@ function refreshInfo(rebuild) {
     const del = el('button', 'danger', 'Wyburz');
     del.onclick = () => { if (confirm(`Wyburzyć: ${B[b.type].name}?`)) { sim.removeAt(state, b.x, b.y); select(0); } };
     row.append(del);
+  }
+  if (b.built && B[b.type].worker) {
+    const p = el('button', null, b.paused ? 'Wznów pracę' : 'Wstrzymaj');
+    p.onclick = () => { sim.setPaused(state, b, !b.paused); refreshInfo(true); };
+    row.append(p);
   }
   const close = el('button', null, 'Zamknij'); close.onclick = () => select(0);
   row.append(close); kids.push(row);
@@ -284,8 +290,10 @@ function showHelp() {
       <li><b>Budowanie:</b> wybierz budynek z dolnego paska, stuknij miejsce na mapie i potwierdź. Osadnicy sami przyniosą materiały i go postawią.</li>
       <li><b>Drogi:</b> są darmowe, a osadnicy chodzą po nich szybciej. Stuknij początek, potem koniec.</li>
       <li><b>Drewno:</b> drwal ścina drzewa, tartak robi z pni deski. Leśniczy sadzi nowy las.</li>
+      <li><b>Żywność:</b> na początek rybak nad wodą. Później farma zbiera zboże, młyn miele je na mąkę, a piekarnia piecze chleb.</li>
       <li><b>Ludzie:</b> nowi osadnicy sami przybywają do magazynu, gdy w domach jest wolne miejsce i nie brakuje żywności. Każdy budynek produkcyjny potrzebuje jednego pracownika, reszta nosi towary.</li>
-      <li><b>Wykrzyknik</b> nad budynkiem oznacza kłopot. Stuknij budynek, żeby zobaczyć jaki.</li>
+      <li><b>Brakuje rąk do pracy?</b> Stuknij budynek i wybierz „Wstrzymaj”, a jego pracownik zacznie nosić towary. Żółty wykrzyknik znaczy, że budynek czeka na pracownika.</li>
+      <li><b>Czerwony wykrzyknik</b> nad budynkiem oznacza kłopot. Stuknij budynek, żeby zobaczyć jaki.</li>
     </ul>`),
     el('p', null, 'Gra zapisuje się sama na tym telefonie. W menu możesz też wyeksportować zapis do pliku.'),
     start,

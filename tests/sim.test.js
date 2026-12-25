@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newGame, tick, place, canPlace, placeRoad, removeAt, serialize, deserialize, hqOf, housingOf, idx, W, H, findPath } from '../js/sim.js';
+import { setPaused, newGame, tick, place, canPlace, placeRoad, removeAt, serialize, deserialize, hqOf, housingOf, idx, W, H, findPath } from '../js/sim.js';
 
 const DT = 1 / 30;
 const run = (s, seconds, ev = []) => { for (let i = 0; i < seconds * 30; i++) tick(s, DT, ev); return ev; };
@@ -20,6 +20,7 @@ test('nowa gra: magazyn, zapasy i pięciu osadników', () => {
   assert.equal(hqOf(s).type, 'hq');
   assert.equal(s.settlers.length, 5);
   assert.equal(hqOf(s).out.plank, 24);
+  assert.equal(hqOf(s).out.food, 30);
   assert.equal(housingOf(s), 5);
 });
 
@@ -31,9 +32,12 @@ test('osada rozwija się: budynki powstają, towary krążą, ludność rośnie'
   const f = put('farm', cx, cy + 5);
   const h = put('house', cx + 2, cy - 2);
   put('forester', cx - 5, cy + 2);
+  const fi = put('fisher', cx + 2, cy - 5), mi = put('mill', cx - 2, cy + 5), ba = put('bakery', cx + 3, cy + 5);
+  put('house', cx + 3, cy - 3); put('house', cx - 2, cy - 3);
   assert.ok(placeRoad(s, idx(cx - 1, cy), idx(cx - 3, cy)) > 0);
-  const ev = run(s, 900);
-  for (const b of [wc, sm, q, f, h]) assert.ok(b.built, b.type + ' zbudowany');
+  const ev = run(s, 1500);
+  assert.ok(placeRoad(s, idx(cx, cy + 1), idx(cx, cy + 3)) >= 0);
+  for (const b of [wc, sm, q, f, h, fi, mi, ba]) assert.ok(b.built, b.type + ' zbudowany');
   assert.ok(s.settlers.length > 5, 'przybyli nowi osadnicy: ' + s.settlers.length);
   assert.ok(s.settlers.length <= housingOf(s));
   const o = hqOf(s).out;
@@ -41,7 +45,9 @@ test('osada rozwija się: budynki powstają, towary krążą, ludność rośnie'
   assert.ok(o.plank + o.log > 24 - 15, 'drewno produkowane: ' + JSON.stringify(o));
   assert.ok(s.field.some(v => v > 0), 'farma założyła pola');
   assert.ok(ev.some(e => e.k === 'goal'), 'cele zaliczane');
-  assert.ok(s.goal >= 6, 'cel: ' + s.goal);
+  assert.ok(s.eaten === undefined && o.food > 0 && !s.hungry, 'żywności nie brakuje: ' + JSON.stringify(o));
+  assert.ok(ba.st !== 'nores' && (o.flour || 0) + (o.grain || 0) >= 0);
+  assert.ok(s.goal >= 10, 'cel: ' + s.goal);
   for (const st of s.settlers) assert.ok(Number.isFinite(st.x) && Number.isFinite(st.y));
   for (const b of s.buildings) for (const k of ['out', 'res', 'inc', 'inp'])
     for (const g in b[k]) assert.ok(b[k][g] >= 0, `${b.type}.${k}.${g}=${b[k][g]}`);
@@ -93,4 +99,69 @@ test('różne mapy są grywalne (las i skały w zasięgu magazynu)', () => {
     assert.ok(closest(s.rock) >= 5, 'skały, seed ' + seed);
     assert.ok(s._reach.reduce((a, b) => a + b, 0) > W * H * 0.4, 'dość lądu, seed ' + seed);
   }
+});
+
+test('rybak łowi, a zboże przechodzi przez młyn do piekarni', () => {
+  const { s, cx, cy, put } = setup(31337);
+  const fi = put('fisher', cx + 2, cy - 5), fa = put('farm', cx, cy + 4), mi = put('mill', cx - 3, cy + 3), ba = put('bakery', cx + 3, cy + 3);
+  put('house', cx - 2, cy - 2);
+  let fished = false, flour = false, bread = false;
+  for (let i = 0; i < 900; i++) {
+    run(s, 1);
+    if ((fi.out.food || 0) > 0) fished = true;
+    if ((mi.out.flour || 0) > 0) flour = true;
+    if ((ba.out.food || 0) > 0) bread = true;
+  }
+  assert.ok(fi.built && fa.built && mi.built && ba.built);
+  assert.ok(fished, 'rybak złowił ryby');
+  assert.ok(flour, 'młyn zmielił mąkę');
+  assert.ok(bread, 'piekarnia upiekła chleb');
+  assert.equal(fa.out.food || 0, 0, 'farma daje zboże, nie gotową żywność');
+});
+
+test('wstrzymanie budynku zwalnia pracownika, wznowienie go przywraca', () => {
+  const { s, cx, cy, put } = setup(9);
+  const wc = put('woodcutter', cx - 4, cy);
+  run(s, 60);
+  assert.ok(wc.worker, 'drwal ma pracownika');
+  setPaused(s, wc, true);
+  run(s, 30);
+  assert.equal(wc.worker, 0);
+  assert.ok(s.settlers.every(st => !st.bid));
+  setPaused(s, wc, false);
+  run(s, 30);
+  assert.ok(wc.worker);
+});
+
+test('stary zapis bez nowych celów wczytuje się i liczy cele od nowa', () => {
+  const { s } = setup(5);
+  const raw = JSON.parse(serialize(s));
+  delete raw.gv; raw.goal = 7;
+  const old = deserialize(JSON.stringify(raw));
+  assert.equal(old.goal, 0);
+  run(old, 5);
+});
+
+test('wydanie wszystkich desek przed tartakiem nie blokuje gry', () => {
+  const { s, cx, cy, put } = setup(2025);
+  hqOf(s).out.plank = 0;
+  const wc = put('woodcutter', cx - 4, cy), sm = put('sawmill', cx + 2, cy + 2);
+  run(s, 400);
+  assert.ok(wc.built && sm.built, 'drwal i tartak powstały mimo braku desek');
+  run(s, 200);
+  assert.ok(hqOf(s).out.plank > 0, 'deski znów są produkowane');
+});
+
+test('przy małej ludności drwal i tartak przejmują pracowników od mniej ważnych budynków', () => {
+  const { s, cx, cy, put } = setup(808);
+  hqOf(s).out.plank = 40; hqOf(s).out.stone = 40;
+  put('mill', cx - 2, cy + 2); put('bakery', cx + 2, cy + 2); put('farm', cx, cy + 5); put('forester', cx + 3, cy - 2);
+  run(s, 200);
+  const wc = put('woodcutter', cx - 4, cy), sm = put('sawmill', cx - 3, cy - 3);
+  run(s, 300);
+  assert.equal(s.settlers.length, 5);
+  assert.ok(wc.worker && sm.worker, 'drwal i tartak mają pracowników');
+  const ids = s.buildings.map(b => b.worker).filter(Boolean);
+  assert.equal(new Set(ids).size, ids.length, 'nikt nie pracuje w dwóch miejscach');
+  for (const b of s.buildings) if (b.worker) assert.equal(s.settlers.find(x => x.id === b.worker).bid, b.id);
 });
