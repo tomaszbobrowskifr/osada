@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { setPaused, newGame, tick, place, canPlace, placeRoad, removeAt, serialize, deserialize, hqOf, housingOf, idx, W, H, findPath } from '../js/sim.js';
+import { setPaused, startUpgrade, stock, newGame, tick, place, canPlace, placeRoad, removeAt, serialize, deserialize, hqOf, housingOf, idx, W, H, findPath } from '../js/sim.js';
 
 const DT = 1 / 30;
 const run = (s, seconds, ev = []) => { for (let i = 0; i < seconds * 30; i++) tick(s, DT, ev); return ev; };
@@ -164,4 +164,48 @@ test('przy małej ludności drwal i tartak przejmują pracowników od mniej waż
   const ids = s.buildings.map(b => b.worker).filter(Boolean);
   assert.equal(new Set(ids).size, ids.length, 'nikt nie pracuje w dwóch miejscach');
   for (const b of s.buildings) if (b.worker) assert.equal(s.settlers.find(x => x.id === b.worker).bid, b.id);
+});
+
+test('ruda → narzędzia → ulepszenie budynku i domu', () => {
+  const { s, cx, cy, put } = setup(606);
+  const hq = hqOf(s);
+  hq.out.plank = 60; hq.out.stone = 60; hq.out.food = 200;
+  const mine = put('mine', cx - 3, cy + 6), sm = put('smithy', cx - 1, cy + 3), wc = put('woodcutter', cx - 5, cy), h = put('house', cx + 2, cy - 2);
+  run(s, 500);
+  assert.ok(mine.built && sm.built, 'kopalnia i kuźnia stoją');
+  assert.ok(stock(s, 'tool') + (sm.out.tool || 0) >= 4, 'są narzędzia: ' + stock(s, 'tool'));
+  const before = housingOf(s);
+  assert.ok(startUpgrade(s, wc) && startUpgrade(s, h));
+  assert.equal(startUpgrade(s, wc), false, 'nie da się zlecić dwa razy');
+  assert.equal(startUpgrade(s, hq), false);
+  run(s, 200);
+  assert.equal(wc.lvl, 2); assert.equal(h.lvl, 2);
+  assert.ok(!wc.upg && !h.upg);
+  assert.equal(housingOf(s), before + 3);
+  assert.ok(wc.worker, 'ulepszony drwal dalej pracuje');
+});
+
+test('skład przyjmuje towary, a zapasy liczą się łącznie', () => {
+  const { s, cx, cy, put } = setup(707);
+  hqOf(s).out.plank = 40; hqOf(s).out.stone = 40;
+  const st = put('store', cx - 7, cy + 1), wc = put('woodcutter', cx - 8, cy - 1);
+  run(s, 400);
+  assert.ok(st.built && wc.built);
+  assert.ok((st.out.log || 0) > 0, 'pnie trafiają do bliższego składu: ' + JSON.stringify(st.out));
+  assert.equal(stock(s, 'log'), (st.out.log || 0) + (hqOf(s).out.log || 0));
+  hqOf(s).out.food = 0; st.out.food = 50; s.hungry = false;
+  run(s, 120);
+  assert.ok(st.out.food < 50 && !s.hungry, 'osadnicy jedzą także ze składu');
+});
+
+test('stary zapis bez rudy dostaje złoża na wolnej trawie', () => {
+  const { s, cx, cy, put } = setup(11);
+  put('house', cx + 2, cy + 2);
+  const raw = JSON.parse(serialize(s));
+  delete raw.ore;
+  const old = deserialize(JSON.stringify(raw));
+  const n = old.ore.filter(v => v > 0).length;
+  assert.ok(n >= 3, 'złoża: ' + n);
+  for (let i = 0; i < old.ore.length; i++) if (old.ore[i]) assert.ok(!old.bld[i] && !old.road[i] && !old.tree[i] && !old.rock[i] && old.terrain[i] === 0 && old._reach[i]);
+  run(old, 10);
 });

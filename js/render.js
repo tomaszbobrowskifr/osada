@@ -1,6 +1,6 @@
 // Rysowanie świata na canvasie. Cała grafika powstaje w kodzie.
 import { W, H, idx, inMap, hash2, getB } from './sim.js';
-import { B } from './defs.js';
+import { B, UPG_COST } from './defs.js';
 
 export const T = 32;
 const GRASS = ['#84b65c', '#81b35a', '#87b95f', '#7eb057'];
@@ -45,6 +45,14 @@ export function drawGood(ctx, g, x, y, s) {
     poly(ctx, [-5, 6, -6, -2, -3, -5, 3, -5, 6, -2, 5, 6], '#f4efe2', OUT);
     poly(ctx, [-3, -5, -4, -7.5, 4, -7.5, 3, -5], '#e0d8c2', OUT);
     ctx.fillStyle = '#c9a66b'; ctx.fillRect(-2.5, 0, 5, 2);
+  } else if (g === 'ore') {
+    poly(ctx, [-7, 4, -5, -3, 0, -6, 6, -2, 7, 4, 0, 6], '#5b4a44', OUT);
+    for (const [x, y] of [[-3, -1], [2, -3], [3, 2], [-2, 3]]) ell(ctx, x, y, 1.5, 1.2, '#d9772b');
+  } else if (g === 'tool') {
+    ctx.save(); ctx.rotate(-0.6);
+    ctx.fillStyle = '#8a5a2b'; ctx.fillRect(-1.3, -3, 2.6, 11); ctx.strokeRect(-1.3, -3, 2.6, 11);
+    ctx.fillStyle = '#aeb5bc'; ctx.fillRect(-5.5, -7, 11, 5); ctx.strokeRect(-5.5, -7, 11, 5);
+    ctx.restore();
   } else if (g === 'pop') {
     ctx.fillStyle = '#3f6fb5'; ctx.beginPath(); ctx.roundRect(-4, -1, 8, 8, 2); ctx.fill(); ctx.stroke();
     ell(ctx, 0, -4, 3.2, 3.2, '#f0c9a0'); ctx.stroke();
@@ -131,6 +139,28 @@ export function drawBuilding(ctx, type, cx, by, u, t = 0) {
       ctx.fillStyle = '#5a3a1c'; ctx.beginPath(); ctx.arc(4, -1, 4.5, 3.1416, 0); ctx.fill();
       ctx.fillStyle = '#f2913a'; ctx.beginPath(); ctx.arc(4, -1, 3, 3.1416, 0); ctx.fill();
       break;
+    case 'mine':
+      poly(ctx, [-15, 0, -10, -13, -2, -18, 8, -15, 15, 0], '#7c6f66', OUT);
+      poly(ctx, [-7, -11, -2, -16, 4, -13, -3, -9], '#958980');
+      ctx.fillStyle = '#20150a'; ctx.beginPath(); ctx.moveTo(-5, 0); ctx.lineTo(-5, -7); ctx.arc(0, -7, 5, 3.1416, 0); ctx.lineTo(5, 0); ctx.fill();
+      ctx.strokeStyle = '#8a5a2b'; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.moveTo(-6, 0); ctx.lineTo(-6, -10); ctx.lineTo(6, -10); ctx.lineTo(6, 0); ctx.stroke();
+      for (const [x, y] of [[10, -4], [-10, -5]]) ell(ctx, x, y, 1.6, 1.3, '#d9772b');
+      break;
+    case 'smithy':
+      ctx.fillStyle = '#6f6862'; ctx.fillRect(5, -24, 5, 10); ctx.strokeStyle = OUT; ctx.lineWidth = 1; ctx.strokeRect(5, -24, 5, 10);
+      { const k = (t * 0.7) % 1; ell(ctx, 7.5 + k * 2, -26 - k * 8, 2 + k * 2, 2 + k * 2, `rgba(60,60,60,${0.5 * (1 - k)})`); }
+      box(ctx, 20, 11, '#9a9189', 8, '#4a4541');
+      ctx.fillStyle = '#20150a'; ctx.fillRect(-8, -8, 8, 8);
+      ell(ctx, -4, -2, 2.5, 2 + Math.sin(t * 9) * 0.5, '#f2913a');
+      ctx.fillStyle = '#3b3b3b'; ctx.fillRect(3, -4, 6, 2); ctx.fillRect(5, -2, 2, 2); ctx.fillRect(4, 0, 4, -0.8);
+      break;
+    case 'store':
+      box(ctx, 26, 12, '#c9a66b', 8, '#7a5230', 2);
+      ctx.strokeStyle = 'rgba(59,42,22,.3)'; ctx.lineWidth = 1; ctx.beginPath();
+      for (let x = -9; x <= 9; x += 4.5) { ctx.moveTo(x, -12); ctx.lineTo(x, 0); } ctx.stroke();
+      ctx.fillStyle = '#5a3a1c'; ctx.fillRect(-5, -9, 10, 9);
+      ctx.fillStyle = '#e8c07a'; ctx.strokeStyle = OUT; ctx.fillRect(9, -5, 5, 5); ctx.strokeRect(9, -5, 5, 5); ctx.fillRect(14, -4, 4, 4); ctx.strokeRect(14, -4, 4, 4);
+      break;
     case 'house':
       ctx.fillStyle = '#8c6a4a'; ctx.fillRect(4, -22, 4, 8); ctx.strokeStyle = OUT; ctx.strokeRect(4, -22, 4, 8);
       box(ctx, 18, 11, '#f0e2c0', 10, '#d07a35');
@@ -177,6 +207,15 @@ function drawTree(ctx, x, y, v, young) {
   }
   ctx.restore();
 }
+function drawOre(ctx, x, y, amt) {
+  const px = x * T + T / 2, py = y * T + T - 6, s = 0.6 + Math.min(1, amt / 14) * 0.45;
+  ctx.save(); ctx.translate(px, py); ctx.scale(s, s);
+  ell(ctx, 0, 2, 13, 4, 'rgba(0,0,0,.2)');
+  poly(ctx, [-13, 2, -9, -9, -1, -13, 7, -10, 13, 2], '#5b4a44', '#2e2420');
+  poly(ctx, [-8, -7, -1, -12, 3, -8, -4, -4], '#76625a');
+  for (const [ox, oy] of [[-6, -2], [1, -5], [6, -3], [-1, 0], [8, 0]]) ell(ctx, ox, oy, 2, 1.5, '#d9772b');
+  ctx.restore();
+}
 function drawRock(ctx, x, y, amt) {
   const px = x * T + T / 2, py = y * T + T - 6, s = 0.6 + Math.min(1, amt / 14) * 0.5;
   ctx.save(); ctx.translate(px, py); ctx.scale(s, s);
@@ -186,7 +225,7 @@ function drawRock(ctx, x, y, amt) {
   poly(ctx, [3, 2, 5, -6, 11, -4, 12, 2], '#a3a9ae', '#4d5257');
   ctx.restore();
 }
-const TUNIC = { woodcutter: '#4f7a3a', forester: '#2f6b45', sawmill: '#8a5a2b', quarry: '#7d848a', farm: '#c9a227', fisher: '#3f78a8', mill: '#e8dcc0', bakery: '#f4efe2' };
+const TUNIC = { woodcutter: '#4f7a3a', forester: '#2f6b45', sawmill: '#8a5a2b', quarry: '#7d848a', farm: '#c9a227', fisher: '#3f78a8', mill: '#e8dcc0', bakery: '#f4efe2', mine: '#5b4a44', smithy: '#3b3b3b' };
 function drawSettler(ctx, state, s, t) {
   const px = s.x * T, py = s.y * T + 4;
   const moving = s.path && s.path.length > 0;
@@ -305,10 +344,22 @@ export function render(ctx, state, cam, vw, vh, ui, now) {
       const i = idx(x, y);
       if (tree[i]) drawTree(ctx, x, y, hash2(x, y, 9), tree[i] > 1);
       else if (rock[i]) drawRock(ctx, x, y, rock[i]);
+      else if (state.ore[i]) drawOre(ctx, x, y, state.ore[i]);
       else if (bld[i]) {
         const b = getB(state, bld[i]), cx = x * T + T / 2, by = y * T + T - 4;
         if (!b) continue;
         if (b.built) drawBuilding(ctx, b.type, cx, by, T, t); else drawSite(ctx, b, cx, by);
+        if (b.lvl === 2) {
+          ctx.fillStyle = '#f2c230'; ctx.strokeStyle = OUT; ctx.lineWidth = 0.8; ctx.beginPath();
+          for (let k = 0; k < 10; k++) { const a = -1.5708 + k * 0.6283, r = k % 2 ? 2 : 4.5; ctx.lineTo(cx + 11 + Math.cos(a) * r, by - 25 + Math.sin(a) * r); }
+          ctx.closePath(); ctx.fill(); ctx.stroke();
+        }
+        if (b.upg) {
+          let need = 0, got = 0;
+          for (const g in UPG_COST) { need += UPG_COST[g]; got += Math.min(UPG_COST[g], b.del[g] || 0); }
+          ctx.fillStyle = 'rgba(59,42,22,.75)'; ctx.fillRect(cx - 12, by - 33, 24, 4);
+          ctx.fillStyle = '#7fd36a'; ctx.fillRect(cx - 11, by - 32, 22 * ((got / need) * 0.5 + b.prog * 0.5), 2);
+        }
         if (b.built && B[b.type].worker && !b.paused && (!b.worker || b.st === 'nores')) marks.push([cx, by - 34, b.worker ? '#d9534f' : '#e0a020']);
       }
     }

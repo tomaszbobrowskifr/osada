@@ -1,11 +1,11 @@
 // Symulacja osady: czysta logika, bez rysowania. Stan to zwykłe dane (JSON).
-import { B } from './defs.js';
+import { B, UPG_COST } from './defs.js';
 
 export const W = 48, H = 48, N = W * H;
 export const CAP = 4;            // ile towaru mieści się w budynku produkcyjnym
 const BUILD_TIME = 6;            // sekundy pracy budowniczego
 const PROC_IN = 3;             // ile surowca czeka w budynku przetwórczym
-const GOALS_V = 2;
+const GOALS_V = 3;
 const EAT_PERIOD = 60;           // sekundy na jedną porcję żywności na osadnika
 const GROW_PERIOD = 25;          // co ile sekund może przybyć osadnik
 const FIELD_GROW = 2.5;          // przyrost pola na sekundę (do 100)
@@ -24,9 +24,13 @@ export const GOALS = [
   { t: 'Postaw młyn', f: s => has(s, 'mill') },
   { t: 'Postaw piekarnię', f: s => has(s, 'bakery') },
   { t: 'Osiągnij 12 osadników', f: s => s.settlers.length >= 12 },
-  { t: 'Zgromadź 20 desek i 20 kamieni', f: s => { const o = hqOf(s).out; return o.plank >= 20 && o.stone >= 20; } },
+  { t: 'Zgromadź 20 desek i 20 kamieni', f: s => stock(s, 'plank') >= 20 && stock(s, 'stone') >= 20 },
   { t: 'Osiągnij 25 osadników', f: s => s.settlers.length >= 25 },
-  { t: 'Zgromadź 30 porcji żywności', f: s => hqOf(s).out.food >= 30 },
+  { t: 'Postaw kopalnię rudy przy złożu', f: s => has(s, 'mine') },
+  { t: 'Postaw kuźnię', f: s => has(s, 'smithy') },
+  { t: 'Ulepsz dowolny budynek', f: s => s.buildings.some(b => b.lvl === 2) },
+  { t: 'Postaw skład', f: s => has(s, 'store') },
+  { t: 'Zgromadź 30 porcji żywności', f: s => stock(s, 'food') >= 30 },
   { t: 'Osiągnij 40 osadników', f: s => s.settlers.length >= 40 },
 ];
 
@@ -60,7 +64,20 @@ export const inMap = (x, y) => x >= 0 && y >= 0 && x < W && y < H;
 export const tileOf = (s) => Math.floor(s.x) + Math.floor(s.y) * W;
 export const getB = (state, id) => state._bm.get(id);
 export const hqOf = (state) => state.buildings[0];
-export const housingOf = (state) => state.buildings.reduce((a, b) => a + (b.built ? (B[b.type].housing || 0) : 0), 0);
+export const housingOf = (state) => state.buildings.reduce((a, b) => a + (b.built ? (B[b.type].housing || 0) + (b.type === 'house' && b.lvl === 2 ? 3 : 0) : 0), 0);
+const isStore = (b) => b.built && !!B[b.type].store;
+/** Łączny zapas towaru we wszystkich magazynach. */
+export function stock(state, g) {
+  let n = 0;
+  for (const b of state.buildings) if (isStore(b)) n += b.out[g] || 0;
+  return n;
+}
+function takeStock(state, g) {
+  for (const b of state.buildings) if (isStore(b) && (b.out[g] || 0) - (b.res[g] || 0) > 0) { b.out[g]--; return true; }
+  return false;
+}
+const speedOf = (b) => (b.lvl === 2 ? 0.6 : 1);
+const capOf = (b) => (b.lvl === 2 ? CAP + 2 : CAP);
 
 function derive(state) {
   state._bm = new Map(state.buildings.map(b => [b.id, b]));
@@ -84,6 +101,21 @@ function derive(state) {
 }
 
 // ---------- mapa ----------
+const oreHere = (x, y, seed) => noise(x / 2.2, y / 2.2, seed + 177) > 0.87;
+/** Dodaje złoża rudy do zapisu sprzed ich wprowadzenia, tylko na wolnej trawie. */
+function addOreToOldSave(s) {
+  s.ore = mk(N);
+  const hq = hqOf(s);
+  let best = -1, bd = Infinity;
+  for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+    const i = idx(x, y);
+    if (!freeGrass(s, i) || !clearAround(s, x, y)) continue;
+    if (oreHere(x, y, s.seed)) s.ore[i] = 10 + Math.floor(hash2(x, y, s.seed + 3) * 8);
+    const d = Math.abs(Math.hypot(x - hq.x, y - hq.y) - 8);
+    if (d < bd) { bd = d; best = i; }
+  }
+  if (best >= 0) for (const j of [best, best - 1, best + 1, best - W, best + W]) if (j === best || freeGrass(s, j)) s.ore[j] = 14;
+}
 function genMap(s) {
   const cx = W >> 1, cy = H >> 1, seed = s.seed;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -96,25 +128,27 @@ function genMap(s) {
     if (dc <= 3) continue;
     if (fbm(x + 100, y + 100, seed + 31) > 0.56) s.tree[i] = 1;
     else if (noise(x / 2.5, y / 2.5, seed + 77) > 0.86) s.rock[i] = 10 + Math.floor(hash2(x, y, seed) * 8);
+    else if (oreHere(x, y, seed)) s.ore[i] = 10 + Math.floor(hash2(x, y, seed + 3) * 8);
   }
   const blob = (bx, by, r, fn) => {
     for (let y = by - r; y <= by + r; y++) for (let x = bx - r; x <= bx + r; x++) {
       if (Math.hypot(x - bx, y - by) > r + 0.3) continue;
-      const i = idx(x, y); s.terrain[i] = 0; s.tree[i] = 0; s.rock[i] = 0; fn(i, x, y);
+      const i = idx(x, y); s.terrain[i] = 0; s.tree[i] = 0; s.rock[i] = 0; s.ore[i] = 0; fn(i, x, y);
     }
   };
   // staw blisko magazynu, żeby rybak miał gdzie łowić
   for (let y = cy - 10; y <= cy - 6; y++) for (let x = cx; x <= cx + 4; x++) {
-    if (Math.hypot(x - cx - 2, y - cy + 8) <= 2.3) { const i = idx(x, y); s.terrain[i] = 1; s.tree[i] = 0; s.rock[i] = 0; }
+    if (Math.hypot(x - cx - 2, y - cy + 8) <= 2.3) { const i = idx(x, y); s.terrain[i] = 1; s.tree[i] = 0; s.rock[i] = 0; s.ore[i] = 0; }
   }
   blob(cx - 9, cy - 2, 4, (i) => { s.tree[i] = 1; });
   blob(cx + 7, cy + 3, 2, (i, x, y) => { s.rock[i] = 12 + Math.floor(hash2(x, y, seed) * 6); });
+  blob(cx - 4, cy + 8, 1, (i) => { s.ore[i] = 14; });
 }
 
 export function newGame(seed = (Math.random() * 2 ** 31) | 0) {
   const s = {
     v: 1, gv: GOALS_V, seed, rng: seed | 0, time: 0, nextId: 1,
-    terrain: mk(N), tree: mk(N), rock: mk(N), road: mk(N), field: mk(N), bld: mk(N),
+    terrain: mk(N), tree: mk(N), rock: mk(N), ore: mk(N), road: mk(N), field: mk(N), bld: mk(N),
     buildings: [], settlers: [], eat: 0, grow: 0, hungry: false, goal: 0, sec: 0, asg: 0,
   };
   genMap(s);
@@ -122,7 +156,7 @@ export function newGame(seed = (Math.random() * 2 ** 31) | 0) {
   s._bm = new Map();
   const hq = addBuilding(s, 'hq', cx, cy);
   hq.built = true;
-  hq.out = { log: 0, plank: 24, stone: 12, grain: 0, flour: 0, food: 30 };
+  hq.out = { log: 0, plank: 24, stone: 12, grain: 0, flour: 0, food: 30, ore: 0, tool: 0 };
   for (let i = 0; i < 5; i++) addSettler(s, cx + 0.5 + (i - 2) * 0.45, cy + 1.5);
   derive(s);
   return s;
@@ -136,6 +170,7 @@ export function deserialize(str) {
   if (!s || s.v !== 1 || !Array.isArray(s.terrain) || s.terrain.length !== N || !s.buildings?.length) throw new Error('Nieprawidłowy zapis gry');
   if (s.gv !== GOALS_V) { s.gv = GOALS_V; s.goal = 0; }   // lista celów się zmieniła: przelicz od początku
   derive(s);
+  if (!Array.isArray(s.ore)) addOreToOldSave(s);
   return s;
 }
 
@@ -213,14 +248,14 @@ export function findPath(state, from, to) {
     if (state.terrain[j] === 1) return Infinity;
     if (state.road[j]) return 1;
     if (state.bld[j]) return j === to ? 2 : 5;
-    if (state.tree[j] || state.rock[j] || state.field[j]) return 3.5;
+    if (state.tree[j] || state.rock[j] || state.field[j] || state.ore[j]) return 3.5;
     return 2;
   }, true);
 }
 
 // ---------- akcje gracza ----------
 export function canRoadTile(state, i) {
-  return state.terrain[i] === 0 && !state.bld[i] && !state.rock[i] && !!state._reach[i];
+  return state.terrain[i] === 0 && !state.bld[i] && !state.rock[i] && !state.ore[i] && !!state._reach[i];
 }
 export function canPlace(state, type, x, y) {
   if (!inMap(x, y)) return { ok: false, why: 'Poza mapą' };
@@ -229,6 +264,7 @@ export function canPlace(state, type, x, y) {
   if (!state._reach[i]) return { ok: false, why: 'Osadnicy tu nie dojdą' };
   if (state.bld[i]) return { ok: false, why: 'To miejsce jest zajęte' };
   if (state.rock[i]) return { ok: false, why: 'Na skałach nie da się budować' };
+  if (state.ore[i]) return { ok: false, why: 'Na złożu rudy nie da się budować' };
   return { ok: true };
 }
 export function place(state, type, x, y) {
@@ -304,7 +340,7 @@ function step(state, s, dt) {
 
 // ---------- praca w budynkach ----------
 function freeGrass(state, i) {
-  return state.terrain[i] === 0 && !state.tree[i] && !state.rock[i] && !state.road[i] && !state.bld[i] && !state.field[i] && !!state._reach[i];
+  return state.terrain[i] === 0 && !state.tree[i] && !state.rock[i] && !state.ore[i] && !state.road[i] && !state.bld[i] && !state.field[i] && !!state._reach[i];
 }
 function targeted(state, i, self) {
   for (const o of state.settlers) if (o !== self && o.task && o.task.tile === i && (o.task.ph === 'go' || o.task.ph === 'act')) return true;
@@ -329,7 +365,7 @@ function clearAround(state, x, y) {
   }
   return true;
 }
-const ACT_TIME = { chop: 3, mine: 4, harvest: 2, sow: 2, plant: 2.5, fish: 7 };
+const ACT_TIME = { chop: 3, mine: 4, harvest: 2, sow: 2, plant: 2.5, fish: 7, dig: 4.5 };
 const nearWater = (state, x, y) => [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => inMap(x + dx, y + dy) && state.terrain[idx(x + dx, y + dy)] === 1);
 
 function chooseWork(state, b, s) {
@@ -337,17 +373,17 @@ function chooseWork(state, b, s) {
   const free = (i) => !targeted(state, i, s);
   switch (b.type) {
     case 'woodcutter': {
-      if ((b.out.log || 0) >= CAP) return 'full';
+      if ((b.out.log || 0) >= capOf(b)) return 'full';
       const t = scan(state, b, r, (i) => state.tree[i] === 1 && state._reach[i] && free(i));
       return t < 0 ? 'nores' : { tile: t, act: 'chop' };
     }
     case 'quarry': {
-      if ((b.out.stone || 0) >= CAP) return 'full';
+      if ((b.out.stone || 0) >= capOf(b)) return 'full';
       const t = scan(state, b, r, (i) => state.rock[i] > 0 && state._reach[i] && free(i));
       return t < 0 ? 'nores' : { tile: t, act: 'mine' };
     }
     case 'farm': {
-      if ((b.out.grain || 0) >= CAP) return 'full';
+      if ((b.out.grain || 0) >= capOf(b)) return 'full';
       let fields = 0;
       const ripe = scan(state, b, r, (i) => { if (state.field[i]) fields++; return state.field[i] >= 100 && free(i); });
       if (ripe >= 0) return { tile: ripe, act: 'harvest' };
@@ -357,8 +393,13 @@ function chooseWork(state, b, s) {
       }
       return fields ? 'ok' : 'nores';
     }
+    case 'mine': {
+      if ((b.out.ore || 0) >= capOf(b)) return 'full';
+      const t = scan(state, b, r, (i) => state.ore[i] > 0 && state._reach[i] && free(i));
+      return t < 0 ? 'nores' : { tile: t, act: 'dig' };
+    }
     case 'fisher': {
-      if ((b.out.food || 0) >= CAP) return 'full';
+      if ((b.out.food || 0) >= capOf(b)) return 'full';
       const t = scan(state, b, r, (i, x, y) => state.terrain[i] === 0 && !state.bld[i] && state._reach[i] && nearWater(state, x, y) && free(i));
       return t < 0 ? 'nores' : { tile: t, act: 'fish' };
     }
@@ -375,6 +416,7 @@ function finishAct(state, s, t) {
   switch (t.act) {
     case 'chop': if (state.tree[i] === 1) { state.tree[i] = 0; s.carry = 'log'; } break;
     case 'mine': if (state.rock[i] > 0) { state.rock[i]--; s.carry = 'stone'; } break;
+    case 'dig': if (state.ore[i] > 0) { state.ore[i]--; s.carry = 'ore'; } break;
     case 'harvest': if (state.field[i] >= 100) { state.field[i] = 1; s.carry = 'grain'; } break;
     case 'fish': s.carry = 'food'; break;
     case 'sow': if (freeGrass(state, i)) state.field[i] = 1; break;
@@ -392,8 +434,8 @@ function updateWork(state, s, dt) {
     if (t.w > 0) return;
     const pr = B[b.type].proc;
     if (pr) {
-      if ((b.out[pr.out] || 0) >= CAP) { b.st = 'full'; t.w = 1; }
-      else if ((b.inp[pr.in] || 0) > 0) { b.st = 'ok'; t.ph = 'proc'; t.w = pr.time; }
+      if ((b.out[pr.out] || 0) >= capOf(b)) { b.st = 'full'; t.w = 1; }
+      else if ((b.inp[pr.in] || 0) > 0) { b.st = 'ok'; t.ph = 'proc'; t.w = pr.time * speedOf(b); }
       else { b.st = 'noinput'; t.w = 0.5; }
       return;
     }
@@ -406,7 +448,7 @@ function updateWork(state, s, dt) {
     t.w -= dt;
     if (t.w <= 0) { const pr = B[b.type].proc; b.inp[pr.in]--; b.out[pr.out] = (b.out[pr.out] || 0) + pr.n; t.ph = 'idle'; t.w = 0.3; }
   } else if (t.ph === 'go') {
-    if (step(state, s, dt)) { t.ph = 'act'; t.w = ACT_TIME[t.act]; }
+    if (step(state, s, dt)) { t.ph = 'act'; t.w = ACT_TIME[t.act] * speedOf(b); }
   } else if (t.ph === 'act') {
     t.w -= dt;
     if (t.w <= 0) { finishAct(state, s, t); s.path = findPath(state, tileOf(s), home) || []; t.ph = 'back'; }
@@ -444,26 +486,37 @@ function updateCarry(state, s, dt) {
     if (!step(state, s, dt)) return;
     const g = t.g;
     if (!t.noinc) dst.inc[g] = Math.max(0, (dst.inc[g] || 0) - 1);
-    if (dst.type === 'hq') dst.out[g] = (dst.out[g] || 0) + 1;
-    else if (!dst.built) dst.del[g] = (dst.del[g] || 0) + 1;
+    if (!dst.built) dst.del[g] = (dst.del[g] || 0) + 1;
+    else if (dst.upg && g in UPG_COST && (dst.del[g] || 0) < UPG_COST[g]) dst.del[g] = (dst.del[g] || 0) + 1;
     else if (B[dst.type].proc && g === B[dst.type].proc.in) dst.inp[g] = (dst.inp[g] || 0) + 1;
     else dst.out[g] = (dst.out[g] || 0) + 1;
     s.carry = null; s.task = null; s.wait = 0.2;
   }
 }
 // kolejność obsadzania budynków pracownikami: najpierw to, bez czego osada staje
-const STAFF_ORDER = ['woodcutter', 'sawmill', 'fisher', 'quarry', 'farm', 'mill', 'bakery', 'forester'];
-const matsDone = (b) => Object.entries(B[b.type].cost).every(([g, n]) => (b.del[g] || 0) >= n);
+const STAFF_ORDER = ['woodcutter', 'sawmill', 'fisher', 'quarry', 'farm', 'mill', 'bakery', 'mine', 'smithy', 'forester'];
+const matsDone = (b) => Object.entries(b.built ? UPG_COST : B[b.type].cost).every(([g, n]) => (b.del[g] || 0) >= n);
+const underWork = (b) => !b.built || !!b.upg;   // budowa albo ulepszanie
+
+/** Zleca ulepszenie budynku na poziom 2. Materiały przyniosą tragarze. */
+export function canUpgrade(b) { return b.built && !b.upg && b.lvl !== 2 && (!!B[b.type].worker || b.type === 'house'); }
+export function startUpgrade(state, b) {
+  if (!canUpgrade(b)) return false;
+  b.upg = true; b.prog = 0; b.del = {};
+  return true;
+}
 
 function updateBuild(state, s, dt, ev) {
   const t = s.task, b = getB(state, t.b);
-  if (!b || b.built) { s.task = null; s.wait = 0.3; return; }
+  if (!b || !underWork(b)) { s.task = null; s.wait = 0.3; return; }
   if (t.ph === 'go') { if (step(state, s, dt)) t.ph = 'do'; return; }
   b.prog += dt / BUILD_TIME;
   if (b.prog >= 1) {
-    b.built = true; b.builder = 0; b.prog = 1; b.del = {};
+    const up = b.built;
+    if (up) { b.lvl = 2; b.upg = false; } else b.built = true;
+    b.builder = 0; b.prog = 1; b.del = {};
     s.task = null; s.wait = 0.3;
-    ev.push({ k: 'built', type: b.type });
+    ev.push({ k: up ? 'upgraded' : 'built', type: b.type });
   }
 }
 
@@ -481,7 +534,7 @@ function assign(state) {
   // 1. budowniczowie
   for (const b of state.buildings) {
     if (!idle.length) return;
-    if (b.built || !matsDone(b)) continue;
+    if (!underWork(b) || !matsDone(b)) continue;
     if (b.builder && state.settlers.some(s => s.id === b.builder && s.task && s.task.k === 'build' && s.task.b === b.id)) continue;
     const s = take(b.x, b.y);
     if (send(s, idx(b.x, b.y))) { s.task = { k: 'build', b: b.id, ph: 'go' }; b.builder = s.id; }
@@ -490,10 +543,12 @@ function assign(state) {
   const KEY = ['sawmill', 'woodcutter', 'quarry'];   // bez nich osada staje, więc dostają materiały pierwsze
   const order = [...state.buildings].sort((x, y) => (y.built ? -1 : KEY.indexOf(y.type)) - (x.built ? -1 : KEY.indexOf(x.type)));
   for (const b of order) {
-    const needs = !b.built ? B[b.type].cost : B[b.type].proc && !b.paused ? { [B[b.type].proc.in]: PROC_IN } : null;
-    if (!needs) continue;
-    for (const g in needs) {
-      let need = needs[g] - (b.built ? (b.inp[g] || 0) : (b.del[g] || 0)) - (b.inc[g] || 0);
+    const reqs = [];
+    if (underWork(b)) { const c = b.built ? UPG_COST : B[b.type].cost; for (const g in c) reqs.push([g, c[g] - (b.del[g] || 0)]); }
+    const pr = B[b.type].proc;
+    if (b.built && pr && !b.paused) reqs.push([pr.in, PROC_IN - (b.inp[pr.in] || 0)]);
+    for (const [g, want] of reqs) {
+      let need = want - (b.inc[g] || 0);
       while (need > 0) {
         if (!idle.length) return;
         let src = null, sd = Infinity;
@@ -529,7 +584,7 @@ function assign(state) {
   // 4. zwożenie towarów do magazynu: najpierw żywność, potem tam, gdzie zalega najwięcej
   const jobs = [];
   for (const b of state.buildings) {
-    if (b === hq || !b.built) continue;
+    if (!b.built || B[b.type].store) continue;
     for (const g in b.out) {
       const avail = (b.out[g] || 0) - (b.res[g] || 0);
       if (avail > 0) jobs.push({ b, g, avail, pri: avail + (g === 'food' ? 10 : 0) });
@@ -539,7 +594,9 @@ function assign(state) {
     jobs.sort((x, y) => y.pri - x.pri);
     const j = jobs[0], s = take(j.b.x, j.b.y);
     if (!send(s, idx(j.b.x, j.b.y))) { jobs.shift(); continue; }
-    s.task = { k: 'carry', g: j.g, from: j.b.id, to: hq.id, ph: 'toSrc', noinc: true };
+    let to = hq, td = Infinity;
+    for (const o of state.buildings) if (isStore(o)) { const d = Math.hypot(o.x - j.b.x, o.y - j.b.y); if (d < td) { td = d; to = o; } }
+    s.task = { k: 'carry', g: j.g, from: j.b.id, to: to.id, ph: 'toSrc', noinc: true };
     j.b.res[j.g] = (j.b.res[j.g] || 0) + 1;
     j.pri--;
     if (--j.avail <= 0) jobs.shift();
@@ -564,19 +621,19 @@ function everySecond(state, ev) {
   state.eat += pop / EAT_PERIOD;
   while (state.eat >= 1) {
     state.eat--;
-    if ((hq.out.food || 0) > 0) { hq.out.food--; state.hungry = false; }
+    if (takeStock(state, 'food')) state.hungry = false;
     else { if (!state.hungry) ev.push({ k: 'hungry' }); state.hungry = true; }
   }
   if (++state.grow >= GROW_PERIOD) {
     state.grow = 0;
-    if (pop < housingOf(state) && !state.hungry && (hq.out.food || 0) >= 2) {
-      hq.out.food--;
+    if (pop < housingOf(state) && !state.hungry && stock(state, 'food') >= 2) {
+      takeStock(state, 'food');
       addSettler(state, hq.x + 0.5, hq.y + 0.5);
       ev.push({ k: 'born' });
     }
   }
   // koło ratunkowe: bez desek i bez działającego drwala z tartakiem osadnicy zbierają deski sami, powoli
-  if ((hq.out.plank || 0) === 0 && !(has(state, 'sawmill') && has(state, 'woodcutter'))) {
+  if (stock(state, 'plank') === 0 && !(has(state, 'sawmill') && has(state, 'woodcutter'))) {
     state.aid = (state.aid || 0) + 1;
     if (state.aid >= 20) { state.aid = 0; hq.out.plank = 1; }
   } else state.aid = 0;

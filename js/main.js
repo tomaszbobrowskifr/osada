@@ -1,6 +1,6 @@
 // Pętla gry, sterowanie dotykiem, interfejs i zapis.
 import * as sim from './sim.js';
-import { B, BUILD_ORDER, GOOD_NAMES } from './defs.js';
+import { B, BUILD_ORDER, GOODS, GOOD_NAMES, UPG_COST } from './defs.js';
 import { render, drawBuilding, drawGood, T } from './render.js';
 
 const SAVE_KEY = 'osada.save.v1';
@@ -37,13 +37,13 @@ const goodIcon = (g, s = 20) => icon((c) => drawGood(c, g, s / 2, s / 2, s), s, 
 
 // ---------- pasek zasobów ----------
 const resEls = {};
-for (const g of ['log', 'plank', 'stone', 'food', 'pop']) {
+for (const g of ['plank', 'stone', 'food', 'tool', 'pop']) {
   const r = el('div', 'r'); r.append(goodIcon(g), (resEls[g] = el('span', null, '0')));
   resEls[g + 'Box'] = r; $('res').append(r);
 }
 function refreshHud() {
-  const o = sim.hqOf(state).out;
-  for (const g of ['log', 'plank', 'stone', 'food']) resEls[g].textContent = o[g] || 0;
+  const o = {};
+  for (const g of ['plank', 'stone', 'food', 'tool']) resEls[g].textContent = o[g] = sim.stock(state, g);
   resEls.pop.textContent = `${state.settlers.length}/${sim.housingOf(state)}`;
   resEls.foodBox.classList.toggle('low', state.hungry || (o.food || 0) < 3);
   const g = sim.GOALS[state.goal];
@@ -110,6 +110,7 @@ function toast(msg, ms = 2200) {
 function handleEvents(ev) {
   for (const e of ev) {
     if (e.k === 'built') toast(`Gotowe: ${B[e.type].name}`);
+    else if (e.k === 'upgraded') toast(`Ulepszono: ${B[e.type].name}`);
     else if (e.k === 'hungry') toast('Brakuje żywności! Osadnicy pracują wolniej.', 3500);
     else if (e.k === 'goal') toast(e.last ? 'Wszystkie cele osiągnięte. Osada kwitnie!' : `Cel osiągnięty: ${e.t}`, 3500);
   }
@@ -124,17 +125,22 @@ function statusOf(b) {
     if (b.prog > 0) return [`Budowa trwa (${Math.round(b.prog * 100)}%)`, false];
     return ['Budowa: czeka na budowniczego', false];
   }
+  if (b.upg) {
+    const miss = Object.entries(UPG_COST).filter(([g, n]) => (b.del[g] || 0) < n).map(([g, n]) => `${GOOD_NAMES[g]} ${b.del[g] || 0}/${n}`);
+    return [miss.length ? `Ulepszanie: czeka na ${miss.join(', ')}` : b.prog > 0 ? `Ulepszanie trwa (${Math.round(b.prog * 100)}%)` : 'Ulepszanie: czeka na budowniczego', false];
+  }
+  if (b.type === 'store') return ['Przyjmuje towary', false];
   if (b.type === 'hq') {
     const pop = state.settlers.length, cap = sim.housingOf(state);
     const why = pop >= cap ? 'Brak wolnych miejsc: postaw dom, a przybędą nowi.'
-      : state.hungry || (b.out.food || 0) < 2 ? 'Za mało żywności, nowi osadnicy nie przybywają.'
+      : state.hungry || sim.stock(state, 'food') < 2 ? 'Za mało żywności, nowi osadnicy nie przybywają.'
       : 'Nowi osadnicy przybywają co pewien czas.';
     return [`Osadnicy: ${pop} z ${cap} miejsc. ${why}`, false];
   }
-  if (b.type === 'house') return ['Zamieszkany', false];
+  if (b.type === 'house') return [`Mieszka tu do ${b.lvl === 2 ? 7 : 4} osadników`, false];
   if (b.paused) return ['Praca wstrzymana', false];
   if (!b.worker) return ['Czeka na wolnego osadnika', true];
-  if (b.st === 'nores') return [{ woodcutter: 'Brak dorosłych drzew w zasięgu', quarry: 'Brak skał w zasięgu', farm: 'Brak miejsca na pola', forester: 'Brak miejsca na sadzonki', fisher: 'Brak brzegu wody w zasięgu' }[b.type], true];
+  if (b.st === 'nores') return [{ woodcutter: 'Brak dorosłych drzew w zasięgu', quarry: 'Brak skał w zasięgu', farm: 'Brak miejsca na pola', forester: 'Brak miejsca na sadzonki', fisher: 'Brak brzegu wody w zasięgu', mine: 'Brak rudy w zasięgu' }[b.type], true];
   if (b.st === 'full') return ['Pełno: czeka na odbiór towaru', false];
   if (b.st === 'noinput') return [`Czeka na: ${GOOD_NAMES[d.proc.in]}`, false];
   return ['Pracuje', false];
@@ -151,14 +157,14 @@ function refreshInfo(rebuild) {
   const [text, warn] = statusOf(b);
   const stock = { ...b.out };
   for (const g in b.inp) stock[g] = (stock[g] || 0) + b.inp[g];
-  const sig = text + JSON.stringify(stock) + !!b.paused;
+  const sig = text + JSON.stringify(stock) + !!b.paused + !!b.upg + b.lvl;
   if (!rebuild && info.dataset.sig === sig) return;
   info.dataset.sig = sig;
   const st = el('p', 'st' + (warn ? ' warn' : ''), text);
-  const kids = [el('h3', null, B[b.type].name), el('p', null, B[b.type].desc), st];
+  const kids = [el('h3', null, B[b.type].name + (b.lvl === 2 ? ' (poziom 2)' : '')), el('p', null, B[b.type].desc), st];
   if (b.built && b.type !== 'house') {
     const row = el('div', 'stock');
-    for (const g in stock) if (stock[g] > 0 || b.type === 'hq') { const s = el('span'); s.append(goodIcon(g, 18), String(stock[g])); row.append(s); }
+    for (const g of GOODS) if (stock[g] > 0 || (B[b.type].store && g in stock)) { const s = el('span'); s.append(goodIcon(g, 18), String(stock[g])); row.append(s); }
     if (row.children.length) kids.push(row);
   }
   const row = el('div', 'row');
@@ -171,6 +177,13 @@ function refreshInfo(rebuild) {
     const p = el('button', null, b.paused ? 'Wznów pracę' : 'Wstrzymaj');
     p.onclick = () => { sim.setPaused(state, b, !b.paused); refreshInfo(true); };
     row.append(p);
+  }
+  if (sim.canUpgrade(b)) {
+    const u = el('button', 'up');
+    u.append('Ulepsz ');
+    for (const g in UPG_COST) u.append(String(UPG_COST[g]), goodIcon(g, 16));
+    u.onclick = () => { sim.startUpgrade(state, b); refreshInfo(true); };
+    row.append(u);
   }
   const close = el('button', null, 'Zamknij'); close.onclick = () => select(0);
   row.append(close); kids.push(row);
@@ -292,6 +305,9 @@ function showHelp() {
       <li><b>Drewno:</b> drwal ścina drzewa, tartak robi z pni deski. Leśniczy sadzi nowy las.</li>
       <li><b>Żywność:</b> na początek rybak nad wodą. Później farma zbiera zboże, młyn miele je na mąkę, a piekarnia piecze chleb.</li>
       <li><b>Ludzie:</b> nowi osadnicy sami przybywają do magazynu, gdy w domach jest wolne miejsce i nie brakuje żywności. Każdy budynek produkcyjny potrzebuje jednego pracownika, reszta nosi towary.</li>
+      <li><b>Ruda i narzędzia:</b> kopalnia wydobywa rudę ze złóż (ciemne skały z rudymi plamkami), kuźnia robi z niej narzędzia. Narzędziami ulepszysz budynek: stuknij go i wybierz „Ulepsz”. Ulepszony pracuje szybciej, a dom mieści 7 osób.</li>
+      <li><b>Skład:</b> dodatkowy magazyn. Postaw go daleko od głównego, a tragarze będą mieli bliżej.</li>
+      <li><b>Zapasy:</b> stuknij pasek u góry, żeby zobaczyć wszystkie towary.</li>
       <li><b>Brakuje rąk do pracy?</b> Stuknij budynek i wybierz „Wstrzymaj”, a jego pracownik zacznie nosić towary. Żółty wykrzyknik znaczy, że budynek czeka na pracownika.</li>
       <li><b>Czerwony wykrzyknik</b> nad budynkiem oznacza kłopot. Stuknij budynek, żeby zobaczyć jaki.</li>
     </ul>`),
@@ -323,6 +339,13 @@ function showMenu() {
   modal(el('h2', null, 'Osada'), el('p', null, 'Prędkość gry'), sp, c);
 }
 $('menuBtn').onclick = showMenu;
+function showStock() {
+  const list = el('div', 'stocklist');
+  for (const g of GOODS) { const r = el('div'); r.append(goodIcon(g, 22), GOOD_NAMES[g][0].toUpperCase() + GOOD_NAMES[g].slice(1), el('b', null, String(sim.stock(state, g)))); list.append(r); }
+  const c = el('div', 'col'); c.append(btn('Zamknij', closeModal));
+  modal(el('h2', null, 'Zapasy'), el('p', null, 'Łącznie we wszystkich magazynach.'), list, c);
+}
+$('res').onclick = showStock;
 
 async function exportSave() {
   save();
