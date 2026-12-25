@@ -228,17 +228,22 @@ export function place(state, type, x, y) {
 }
 /** Buduje drogę od pola a do pola b. Zwraca liczbę nowych odcinków lub -1, gdy się nie da. */
 export function placeRoad(state, a, b) {
-  if (!canRoadTile(state, b) || (a !== b && !canRoadTile(state, a))) return -1;
+  const tiles = planRoad(state, a, b);
+  if (!tiles) return -1;
+  let n = 0;
+  for (const i of tiles) {
+    if (!state.road[i]) { state.road[i] = 1; state.tree[i] = 0; state.field[i] = 0; n++; }
+  }
+  return n;
+}
+/** Wyznacza przebieg drogi od a do b bez budowania. Zwraca listę pól albo null. */
+export function planRoad(state, a, b) {
+  if (!canRoadTile(state, b) || (a !== b && !canRoadTile(state, a))) return null;
   const path = astar(state, a, b, (j) => {
     if (!canRoadTile(state, j)) return Infinity;
     return state.road[j] ? 0.3 : state.tree[j] ? 3 : 1;
   }, false);
-  if (!path) return -1;
-  let n = 0;
-  for (const i of [a, ...path]) {
-    if (!state.road[i]) { state.road[i] = 1; state.tree[i] = 0; state.field[i] = 0; n++; }
-  }
-  return n;
+  return path ? [a, ...path] : null;
 }
 /** Usuwa budynek (poza magazynem), drogę albo pole. Zwraca co usunięto. */
 export function removeAt(state, x, y) {

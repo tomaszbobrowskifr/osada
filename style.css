@@ -59,6 +59,7 @@ button { font: inherit; color: inherit; border: 0; cursor: pointer; touch-action
   padding: 7px 8px 7px 14px; font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 10px;
   border: 1.5px solid var(--wood); max-width: 94%;
 }
+#hint button.yes { background: #3f7a3a; }
 #hint button { background: var(--wood); color: var(--paper); border-radius: 14px; padding: 5px 12px; font-size: 13px; font-weight: 700; white-space: nowrap; }
 #info {
   margin: 0 calc(var(--sr) + 8px) 8px calc(var(--sl) + 8px); background: var(--paper); border: 2px solid var(--wood2);

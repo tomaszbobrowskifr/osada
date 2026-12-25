@@ -10,7 +10,7 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 
 let state;
 const cam = { x: 0, y: 0, z: 1.4 };
-const ui = { tool: null, selected: 0, anchor: -1 };
+const ui = { tool: null, selected: 0, anchor: -1, ghost: null, plan: null };
 let speed = 1, vw = 0, vh = 0;
 
 // ---------- zapis ----------
@@ -23,7 +23,7 @@ function start(s) {
   state = s;
   const hq = sim.hqOf(state);
   cam.x = (hq.x + 0.5) * T; cam.y = (hq.y + 0.5) * T;
-  ui.tool = null; ui.selected = 0; ui.anchor = -1;
+  ui.tool = null; ui.selected = 0; ui.anchor = -1; ui.ghost = null; ui.plan = null;
   refreshAll();
 }
 
@@ -74,17 +74,31 @@ addTool('remove', 'Wyburz', (c) => {
 });
 
 function setTool(t) {
-  ui.tool = t; ui.anchor = -1;
+  ui.tool = t; ui.anchor = -1; ui.ghost = null; ui.plan = null;
   if (t) select(0);
   for (const k in toolBtns) toolBtns[k].classList.toggle('on', k === t);
-  const hint = $('hint');
+  updateHint();
+}
+// Pasek nad dolnym menu: podpowiedź albo pytanie o potwierdzenie budowy.
+function updateHint() {
+  const hint = $('hint'), t = ui.tool;
   hint.hidden = !t;
   if (!t) return;
-  const text = t === 'road' ? 'Stuknij początek i koniec drogi'
-    : t === 'remove' ? 'Stuknij budynek lub drogę do usunięcia'
-    : `Stuknij miejsce: ${B[t].name}`;
-  const x = el('button', null, 'Gotowe'); x.onclick = () => setTool(null);
-  hint.replaceChildren(text, x);
+  const mk = (text, fn, cls) => { const b = el('button', cls, text); b.onclick = fn; return b; };
+  if (ui.ghost) {
+    hint.replaceChildren(`${B[t].name}: postawić tutaj?`,
+      mk('Postaw', () => { const g = ui.ghost; const b = sim.place(state, g.type, g.x, g.y); setTool(null); if (b) select(b.id); }, 'yes'),
+      mk('Anuluj', () => setTool(null)));
+  } else if (ui.plan) {
+    hint.replaceChildren('Zbudować tę drogę?',
+      mk('Zbuduj', () => { const p = ui.plan; sim.placeRoad(state, p[0], p[p.length - 1]); ui.anchor = p[p.length - 1]; ui.plan = null; updateHint(); }, 'yes'),
+      mk('Anuluj', () => { ui.plan = null; ui.anchor = -1; updateHint(); }));
+  } else {
+    const text = t === 'road' ? (ui.anchor < 0 ? 'Stuknij początek drogi' : 'Stuknij koniec drogi')
+      : t === 'remove' ? 'Stuknij budynek lub drogę do usunięcia'
+      : `Stuknij miejsce: ${B[t].name}`;
+    hint.replaceChildren(text, mk('Gotowe', () => setTool(null)));
+  }
 }
 
 // ---------- komunikaty ----------
@@ -110,7 +124,13 @@ function statusOf(b) {
     if (b.prog > 0) return [`Budowa trwa (${Math.round(b.prog * 100)}%)`, false];
     return ['Budowa: czeka na budowniczego', false];
   }
-  if (b.type === 'hq') return [`Osadnicy: ${state.settlers.length} z ${sim.housingOf(state)} miejsc`, false];
+  if (b.type === 'hq') {
+    const pop = state.settlers.length, cap = sim.housingOf(state);
+    const why = pop >= cap ? 'Brak wolnych miejsc: postaw dom, a przybędą nowi.'
+      : state.hungry || (b.out.food || 0) < 3 ? 'Za mało żywności, nowi osadnicy nie przybywają.'
+      : 'Nowi osadnicy przybywają co pewien czas.';
+    return [`Osadnicy: ${pop} z ${cap} miejsc. ${why}`, false];
+  }
   if (b.type === 'house') return ['Zamieszkany', false];
   if (!b.worker) return ['Czeka na wolnego osadnika', true];
   if (b.st === 'nores') return [{ woodcutter: 'Brak dorosłych drzew w zasięgu', quarry: 'Brak skał w zasięgu', farm: 'Brak miejsca na pola', forester: 'Brak miejsca na sadzonki' }[b.type], true];
@@ -162,9 +182,13 @@ function tap(sx, sy) {
   const i = sim.idx(x, y), t = ui.tool;
   if (t === 'road') {
     if (!sim.canRoadTile(state, i)) return toast('Tu nie da się poprowadzić drogi');
-    const n = sim.placeRoad(state, ui.anchor < 0 ? i : ui.anchor, i);
-    if (n < 0) return toast('Nie da się połączyć tych miejsc drogą');
-    ui.anchor = i;
+    if (ui.anchor < 0) ui.anchor = i;
+    else {
+      const p = sim.planRoad(state, ui.anchor, i);
+      if (!p) return toast('Nie da się połączyć tych miejsc drogą');
+      ui.plan = p;
+    }
+    updateHint();
   } else if (t === 'remove') {
     const id = state.bld[i];
     if (id) {
@@ -176,9 +200,8 @@ function tap(sx, sy) {
   } else if (t) {
     const r = sim.canPlace(state, t, x, y);
     if (!r.ok) return toast(r.why);
-    const b = sim.place(state, t, x, y);
-    setTool(null);
-    select(b.id);
+    ui.ghost = { type: t, x, y };
+    updateHint();
   } else {
     select(state.bld[i] || 0);
   }
@@ -258,10 +281,10 @@ function showHelp() {
     el('h2', null, 'Witaj w Osadzie'),
     html('ul', `
       <li><b>Mapa:</b> przesuwaj jednym palcem, przybliżaj dwoma.</li>
-      <li><b>Budowanie:</b> wybierz budynek z dolnego paska i stuknij miejsce na mapie. Osadnicy sami przyniosą materiały i go postawią.</li>
+      <li><b>Budowanie:</b> wybierz budynek z dolnego paska, stuknij miejsce na mapie i potwierdź. Osadnicy sami przyniosą materiały i go postawią.</li>
       <li><b>Drogi:</b> są darmowe, a osadnicy chodzą po nich szybciej. Stuknij początek, potem koniec.</li>
       <li><b>Drewno:</b> drwal ścina drzewa, tartak robi z pni deski. Leśniczy sadzi nowy las.</li>
-      <li><b>Ludzie:</b> domy dają miejsce nowym osadnikom, a farma ich żywi. Każdy budynek produkcyjny potrzebuje jednego pracownika, reszta nosi towary.</li>
+      <li><b>Ludzie:</b> nowi osadnicy sami przybywają do magazynu, gdy w domach jest wolne miejsce i nie brakuje żywności. Każdy budynek produkcyjny potrzebuje jednego pracownika, reszta nosi towary.</li>
       <li><b>Wykrzyknik</b> nad budynkiem oznacza kłopot. Stuknij budynek, żeby zobaczyć jaki.</li>
     </ul>`),
     el('p', null, 'Gra zapisuje się sama na tym telefonie. W menu możesz też wyeksportować zapis do pliku.'),

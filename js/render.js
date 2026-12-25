@@ -249,6 +249,10 @@ export function render(ctx, state, cam, vw, vh, ui, now) {
     const ax = (ui.anchor % W) * T + T / 2, ay = ((ui.anchor / W) | 0) * T + T / 2;
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(ax, ay, 9 + Math.sin(t * 5) * 2, 0, 6.2832); ctx.stroke();
   }
+  if (ui.plan) {
+    ctx.fillStyle = 'rgba(255,240,190,.75)'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5;
+    for (const i of ui.plan) { ctx.beginPath(); ctx.arc((i % W) * T + T / 2, ((i / W) | 0) * T + T / 2, 7, 0, 6.2832); ctx.fill(); ctx.stroke(); }
+  }
   // obiekty rzędami (dalsze najpierw)
   const rows = new Map();
   for (const s of state.settlers) {
@@ -273,6 +277,12 @@ export function render(ctx, state, cam, vw, vh, ui, now) {
     }
     const list = rows.get(y);
     if (list) for (const s of list) drawSettler(ctx, state, s, t);
+  }
+  if (ui.ghost) {
+    const g = ui.ghost, cx = g.x * T + T / 2, cy = g.y * T + T / 2, r = B[g.type].radius;
+    if (r) { ctx.fillStyle = 'rgba(255,255,255,.13)'; ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = 1.5; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.arc(cx, cy, (r + 0.5) * T, 0, 6.2832); ctx.fill(); ctx.stroke(); ctx.setLineDash([]); }
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.strokeRect(g.x * T + 1, g.y * T + 1, T - 2, T - 2);
+    ctx.globalAlpha = 0.6 + Math.sin(t * 5) * 0.15; drawBuilding(ctx, g.type, cx, g.y * T + T - 4, T, t); ctx.globalAlpha = 1;
   }
   for (const [mx, my, c] of marks) {
     const yy = my + Math.sin(t * 4) * 1.5;
