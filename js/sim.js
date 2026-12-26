@@ -534,6 +534,38 @@ export function planRoad(state, a, b) {
   }, false);
   return path ? [a, ...path] : null;
 }
+/** Czy budynek da się przenieść na pole (x, y). */
+export function canMove(state, b, x, y) {
+  if (!b || b.type === 'hq') return { ok: false, why: 'Magazynu głównego nie można przenieść' };
+  return canPlace(state, b.type === 'castle' ? 'house' : b.type, x, y);
+}
+/** Przenosi budynek w nowe miejsce razem z zapasami i poziomem. Pracownik dojdzie sam. */
+export function moveBuilding(state, b, x, y) {
+  const r = canMove(state, b, x, y);
+  if (!r.ok) return r;
+  for (const s of state.settlers) {
+    const t = s.task;
+    if (!t) continue;
+    if (t.k === 'carry' && (t.from === b.id || t.to === b.id)) { cancelCarry(state, s); s.carry = null; s.path = []; }
+    else if (t.k === 'build' && t.b === b.id) { s.task = null; s.path = []; s.wait = 0.3; }
+  }
+  b.builder = 0;
+  releaseWorker(state, b);
+  const i = idx(x, y);
+  state.bld[idx(b.x, b.y)] = 0;
+  b.x = x; b.y = y;
+  state.tree[i] = 0; state.field[i] = 0; state.road[i] = 0; state.bld[i] = b.id;
+  return { ok: true };
+}
+// Statystyka produkcji: ile sztuk towaru wyszło z budynków w ostatnich około 5 minutach.
+const STAT_WIN = 300;
+function countProd(state, g) { const st = state.stat || (state.stat = { t0: state.time, cur: {}, prev: {} }); st.cur[g] = (st.cur[g] || 0) + 1; }
+export function prodRate(state, g) {
+  const st = state.stat;
+  if (!st) return 0;
+  const f = Math.min(1, (state.time - st.t0) / STAT_WIN);
+  return Math.round((st.cur[g] || 0) + (st.prev[g] || 0) * (1 - f));
+}
 /** Usuwa budynek (poza magazynem), drogę albo pole. Zwraca co usunięto; 'needed', gdy most jest jedynym dojściem. */
 export function removeAt(state, x, y) {
   if (!inMap(x, y)) return null;
@@ -733,6 +765,7 @@ function updateCarry(state, s, dt) {
     if (!step(state, s, dt)) return;
     if ((src.out[t.g] || 0) <= 0) return cancelCarry(state, s);
     src.out[t.g]--; src.res[t.g] = Math.max(0, (src.res[t.g] || 0) - 1);
+    if (!isStore(src) && isStore(dst)) countProd(state, t.g);
     s.carry = t.g; t.ph = 'toDst';
     s.path = findPath(state, tileOf(s), idx(dst.x, dst.y)) || [];
   } else {
@@ -882,6 +915,7 @@ function everySecond(state, ev) {
   }
   updateOrders(state, ev);
   updateTrips(state, ev);
+  if (state.stat && state.time - state.stat.t0 >= STAT_WIN) state.stat = { t0: state.time, cur: {}, prev: state.stat.cur };
   updateEvents(state, ev);
   scheduleRaids(state, ev);
   // las sam się powoli rozrasta (zimą nie)

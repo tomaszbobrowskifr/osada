@@ -3,7 +3,9 @@ import * as sim from './sim.js';
 import { B, BUILD_ORDER, CATS, GOODS, GOOD_NAMES, upgCostOf, tradeCost, CASTLE_MAX, TECHS, KNOW_MAX } from './defs.js';
 import { render, drawBuilding, drawGood, T } from './render.js';
 
-const SAVE_KEY = 'osada.save.v1';
+const SAVE_KEY = 'osada.save.v1', SLOTS = 3;
+let slot = Math.min(SLOTS - 1, Math.max(0, +localStorage.getItem('osada.slot') || 0));
+const keyOf = (n) => (n ? `${SAVE_KEY}.s${n}` : SAVE_KEY);
 const $ = (id) => document.getElementById(id);
 const canvas = $('c'), ctx = canvas.getContext('2d');
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -14,9 +16,9 @@ const ui = { tool: null, selected: 0, anchor: -1, ghost: null, plan: null, night
 let speed = 1, vw = 0, vh = 0;
 
 // ---------- zapis ----------
-function save() { try { localStorage.setItem(SAVE_KEY, sim.serialize(state)); } catch (e) { /* brak miejsca: gra toczy się dalej */ } }
+function save() { try { localStorage.setItem(keyOf(slot), sim.serialize(state)); } catch (e) { /* brak miejsca: gra toczy się dalej */ } }
 function load() {
-  try { const s = localStorage.getItem(SAVE_KEY); if (s) return sim.deserialize(s); } catch (e) { console.warn(e); }
+  try { const s = localStorage.getItem(keyOf(slot)); if (s) return sim.deserialize(s); } catch (e) { console.warn(e); }
   return null;
 }
 function start(s) {
@@ -124,6 +126,7 @@ addTool('remove', 'Wyburz', (c) => {
 setCat(0);
 
 function setTool(t) {
+  ui.moving = 0;
   ui.tool = t; ui.anchor = -1; ui.ghost = null; ui.plan = null;
   if (t) select(0);
   for (const k in toolBtns) toolBtns[k].classList.toggle('on', k === t);
@@ -136,8 +139,12 @@ function updateHint() {
   if (!t) return;
   const mk = (text, fn, cls) => { const b = el('button', cls, text); b.onclick = fn; return b; };
   if (ui.ghost) {
-    hint.replaceChildren(`${B[t].name}: postawić tutaj?`,
-      mk('Postaw', () => { const g = ui.ghost; const b = sim.place(state, g.type, g.x, g.y); setTool(null); if (b) { select(b.id); sfx('place'); } }, 'yes'),
+    hint.replaceChildren(`${B[t].name}: ${ui.moving ? 'przenieść' : 'postawić'} tutaj?`,
+      mk(ui.moving ? 'Przenieś' : 'Postaw', () => {
+        const g = ui.ghost, mv = ui.moving && sim.getB(state, ui.moving);
+        const b = mv ? (sim.moveBuilding(state, mv, g.x, g.y).ok ? mv : null) : sim.place(state, g.type, g.x, g.y);
+        setTool(null); if (b) { select(b.id); sfx('place'); }
+      }, 'yes'),
       mk('Anuluj', () => setTool(null)));
   } else if (ui.plan) {
     const bc = sim.bridgeCost(state, ui.plan);
@@ -147,7 +154,7 @@ function updateHint() {
   } else {
     const text = t === 'road' ? (ui.anchor < 0 ? 'Stuknij początek drogi' : 'Stuknij koniec drogi')
       : t === 'remove' ? 'Stuknij budynek lub drogę do usunięcia'
-      : `Stuknij miejsce: ${B[t].name}`;
+      : ui.moving ? `Stuknij nowe miejsce: ${B[t].name}` : `Stuknij miejsce: ${B[t].name}`;
     hint.replaceChildren(text, mk('Gotowe', () => setTool(null)));
   }
 }
@@ -264,6 +271,7 @@ function refreshInfo(rebuild) {
     u.onclick = () => { sim.startUpgrade(state, b); refreshInfo(true); };
     row.append(u);
   }
+  if (b.built && b.type !== 'hq' && !b.upg) { const mv = el('button', null, 'Przenieś'); mv.onclick = () => { const id = b.id; setTool(b.type); ui.moving = id; updateHint(); }; row.append(mv); }
   const close = el('button', null, 'Zamknij'); close.onclick = () => select(0);
   row.append(close); kids.push(row);
   info.replaceChildren(...kids);
@@ -298,7 +306,7 @@ function tap(sx, sy) {
     if (!r) toast('Tu nie ma nic do usunięcia');
     else if (r === 'needed') { sfx('error'); toast('Ten most to jedyne dojście do budynków lub osadników'); }
   } else if (t) {
-    const r = sim.canPlace(state, t, x, y);
+    const r = ui.moving ? sim.canMove(state, sim.getB(state, ui.moving), x, y) : sim.canPlace(state, t, x, y);
     if (!r.ok) { sfx('error'); return toast(r.why); }
     ui.ghost = { type: t, x, y };
     updateHint();
@@ -397,6 +405,8 @@ function showHelp() {
       <li><b>Przystań:</b> stoi przy wodzie. Za 10 żywności i 4 deski łódź płynie na wyprawę i po 2 minutach przywozi losowy ładunek: kamień, rudę, złoto, monety, narzędzia i inne.</li>
       <li><b>Mosty:</b> drogę można poprowadzić przez wodę. Każde pole mostu kosztuje 2 deski. Most otwiera dostęp do wysp i drugiego brzegu.</li>
       <li><b>Ozdoby:</b> studnia, klomb i pomnik dodają osadzie uroku. Im więcej uroku (do 8), tym częściej przybywają nowi osadnicy.</li>
+      <li><b>Przenoszenie:</b> stuknij budynek i „Przenieś”, potem nowe miejsce. Budynek zachowuje poziom i zapasy, a przenosiny nic nie kosztują.</li>
+      <li><b>Zapisy gry:</b> w menu są trzy osobne osady, między którymi można się przełączać.</li>
       <li><b>Dzień i noc:</b> pod koniec każdej doby na chwilę zapada zmrok i w oknach zapalają się światła. To tylko ozdoba; noc można wyłączyć w menu.</li>
       <li><b>Szkoła i nauka:</b> szkoła gromadzi wiedzę (do 40 punktów). Stuknij szkołę i „Nauka”, żeby odkryć wynalazek, np. szybszych osadników albo trzeci poziom budynków.</li>
       <li><b>Trzeci poziom:</b> po odkryciu architektury budynki i domy z poziomu 2 można ulepszyć jeszcze raz za 5 narzędzi, 6 desek i 2 monety. Dom mieści wtedy 10 osadników.</li>
@@ -429,12 +439,31 @@ function showMenu() {
     btn(`Rabusie: ${state.peace ? 'wyłączeni' : 'włączeni'}`, () => { sim.setPeace(state, !state.peace); save(); showMenu(); }),
     btn(`Noc: ${ui.night ? 'włączona' : 'wyłączona'}`, () => { ui.night = !ui.night; localStorage.setItem('osada.night', ui.night ? '1' : '0'); showMenu(); }),
     btn(`Dźwięk: ${soundOn ? 'włączony' : 'wyłączony'}`, () => { soundOn = !soundOn; localStorage.setItem('osada.sound', soundOn ? '1' : '0'); unlockSound(); showMenu(); }),
+    btn('Zapisy gry (3 osady)', showSlots),
     btn('Eksportuj zapis do pliku', exportSave),
     btn('Wczytaj zapis z pliku', () => $('file').click()),
     btn('Nowa gra', showNewGame, 'danger'),
     btn('Wróć do gry', closeModal, 'ghost'),
   );
   modal(el('h2', null, 'Osada'), el('p', null, 'Prędkość gry'), sp, c);
+}
+function showSlots() {
+  save();
+  const c = el('div', 'col');
+  for (let n = 0; n < SLOTS; n++) {
+    let info = 'pusta';
+    try { const raw = localStorage.getItem(keyOf(n)); if (raw) { const s = JSON.parse(raw); info = `rok ${Math.floor(s.time / 600) + 1}, ${s.settlers.length} osadników, mapa ${s.w || 48}`; } } catch (e) { info = 'uszkodzony zapis'; }
+    const cur = n === slot;
+    c.append(btn(`Osada ${n + 1}: ${info}${cur ? ' (grasz teraz)' : ''}`, () => {
+      if (cur) return closeModal();
+      save(); slot = n; localStorage.setItem('osada.slot', String(n));
+      const s = load();
+      start(s || sim.newGame()); save(); closeModal(); toast(s ? `Wczytano osadę ${n + 1}` : `Założono nową osadę ${n + 1}`);
+    }, cur ? 'yes' : null));
+    if (!cur && info !== 'pusta') c.append(btn(`Usuń osadę ${n + 1}`, () => { if (confirm(`Usunąć osadę ${n + 1} na zawsze?`)) { localStorage.removeItem(keyOf(n)); showSlots(); } }, 'danger'));
+  }
+  c.append(btn('Wróć', showMenu, 'ghost'));
+  modal(el('h2', null, 'Zapisy gry'), el('p', null, 'Trzy osobne osady. Każda zapisuje się sama; przełączenie niczego nie kasuje. „Nowa gra” i wczytanie z pliku zastępują tylko osadę, w którą właśnie grasz.'), c);
 }
 function showNewGame() {
   const c = el('div', 'col');
@@ -493,9 +522,9 @@ function showStock() {
   if (trouble.length) tl.append(el('p', null, 'Budynki z kłopotem (stuknij, żeby zobaczyć):'));
   for (const b of trouble.slice(0, 6)) tl.append(btn(`${B[b.type].name}: ${statusOf(b)[0]}`, () => { cam.x = (b.x + 0.5) * T; cam.y = (b.y + 0.5) * T; closeModal(); setTool(null); select(b.id); }, 'ghost'));
   const list = el('div', 'stocklist');
-  for (const g of GOODS) { const r = el('div'); r.append(goodIcon(g, 22), GOOD_NAMES[g][0].toUpperCase() + GOOD_NAMES[g].slice(1), el('b', null, String(sim.stock(state, g)))); list.append(r); }
+  for (const g of GOODS) { const r = el('div'); r.append(goodIcon(g, 22), GOOD_NAMES[g][0].toUpperCase() + GOOD_NAMES[g].slice(1), el('i', null, sim.prodRate(state, g) ? `+${sim.prodRate(state, g)}` : ''), el('b', null, String(sim.stock(state, g)))); list.append(r); }
   const c = el('div', 'col'); c.append(btn('Zamknij', closeModal));
-  modal(el('h2', null, 'Zapasy i osadnicy'), people, tl, el('p', null, 'Towary łącznie we wszystkich magazynach:'), list, c);
+  modal(el('h2', null, 'Zapasy i osadnicy'), people, tl, el('p', null, 'Towary łącznie we wszystkich magazynach. Zielona liczba to produkcja z ostatnich 5 minut.'), list, c);
 }
 $('res').onclick = showStock;
 

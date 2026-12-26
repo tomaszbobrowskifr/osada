@@ -151,3 +151,5 @@ button { font: inherit; color: inherit; border: 0; cursor: pointer; touch-action
 .sheet .speed button.on { background: var(--gold); color: var(--wood); }
 
 .sheet p.small { font-size: 13px; margin: -4px 0 6px; opacity: .8; }
+
+.stocklist i { font-style: normal; font-weight: 700; color: #2f7a36; margin-left: auto; margin-right: 10px; font-size: 14px; }

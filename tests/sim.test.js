@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { setPaused, startUpgrade, stock, trade, canTrade, MAP_SIZES, seasonOf, canFillOrder, fillOrder, planRoad, research, canResearch, canUpgrade, startRaid, setPeace, EVENTS, canAcceptEvent, resolveEvent, canSendTrip, sendTrip, bridgeCost, charmOf, newGame, tick, place, canPlace, GOALS, placeRoad, removeAt, serialize, deserialize, hqOf, housingOf, idx, W, H, findPath } from '../js/sim.js';
+import { setPaused, startUpgrade, stock, trade, canTrade, MAP_SIZES, seasonOf, canFillOrder, fillOrder, planRoad, moveBuilding, canMove, prodRate, research, canResearch, canUpgrade, startRaid, setPeace, EVENTS, canAcceptEvent, resolveEvent, canSendTrip, sendTrip, bridgeCost, charmOf, newGame, tick, place, canPlace, GOALS, placeRoad, removeAt, serialize, deserialize, hqOf, housingOf, idx, W, H, findPath } from '../js/sim.js';
 
 const DT = 1 / 30;
 const run = (s, seconds, ev = []) => { for (let i = 0; i < seconds * 30; i++) tick(s, DT, ev); return ev; };
@@ -502,4 +502,25 @@ test('szkoła daje wiedzę, wynalazki działają, architektura odblokowuje trzec
   assert.ok(back.tech.arch && back.tech.carts);
   const old = JSON.parse(serialize(s)); delete old.tech; delete old.know;
   run(deserialize(JSON.stringify(old)), 5);
+});
+
+test('przenoszenie budynku zachowuje poziom i zapasy, a praca rusza w nowym miejscu', () => {
+  const { s, cx, cy, put } = setup(61);
+  const hq = hqOf(s); Object.assign(hq.out, { plank: 100, stone: 100, food: 900, tool: 9 });
+  const wc = put('woodcutter', cx + 2, cy + 2);
+  run(s, 120);
+  assert.ok(wc.built && prodRate(s, 'log') > 0, 'statystyka liczy pnie');
+  startUpgrade(s, wc); run(s, 120); assert.equal(wc.lvl, 2);
+  assert.equal(moveBuilding(s, hq, cx + 5, cy + 5).ok, false);
+  const [ox, oy] = [wc.x, wc.y], [nx, ny] = near(s, cx - 4, cy - 3);
+  assert.ok(canMove(s, wc, nx, ny).ok);
+  assert.ok(moveBuilding(s, wc, nx, ny).ok);
+  assert.equal(s.bld[idx(ox, oy)], 0); assert.equal(s.bld[idx(nx, ny)], wc.id);
+  assert.equal(wc.lvl, 2); assert.equal(s.buildings.filter(b => b.type === 'woodcutter').length, 1);
+  assert.equal(moveBuilding(s, wc, hq.x, hq.y).ok, false);
+  const before = stock(s, 'log') + (wc.out.log || 0);
+  run(deserialize(serialize(s)), 5);
+  run(s, 150);
+  assert.ok(wc.worker, 'pracownik wrócił'); assert.ok(stock(s, 'log') + (wc.out.log || 0) > before, 'drwal pracuje dalej');
+  for (const b of s.buildings) for (const g in b.res) assert.ok(b.res[g] >= 0 && b.res[g] <= (b.out[g] || 0) + 1);
 });
