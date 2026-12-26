@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { setPaused, startUpgrade, stock, trade, canTrade, MAP_SIZES, seasonOf, canFillOrder, fillOrder, planRoad, EVENTS, canAcceptEvent, resolveEvent, canSendTrip, sendTrip, bridgeCost, charmOf, newGame, tick, place, canPlace, placeRoad, removeAt, serialize, deserialize, hqOf, housingOf, idx, W, H, findPath } from '../js/sim.js';
+import { setPaused, startUpgrade, stock, trade, canTrade, MAP_SIZES, seasonOf, canFillOrder, fillOrder, planRoad, EVENTS, canAcceptEvent, resolveEvent, canSendTrip, sendTrip, bridgeCost, charmOf, newGame, tick, place, canPlace, GOALS, placeRoad, removeAt, serialize, deserialize, hqOf, housingOf, idx, W, H, findPath } from '../js/sim.js';
 
 const DT = 1 / 30;
 const run = (s, seconds, ev = []) => { for (let i = 0; i < seconds * 30; i++) tick(s, DT, ev); return ev; };
@@ -133,13 +133,28 @@ test('wstrzymanie budynku zwalnia pracownika, wznowienie go przywraca', () => {
   assert.ok(wc.worker);
 });
 
-test('stary zapis bez nowych celów wczytuje się i liczy cele od nowa', () => {
-  const { s } = setup(5);
+test('cele: zaliczone zostają na zawsze, a stary zapis nie traci dawno zrobionych', () => {
+  const { s, cx, cy, put } = setup(77);
+  const hq = hqOf(s); Object.assign(hq.out, { plank: 100, stone: 100, food: 500 });
+  const wc = put('woodcutter', cx + 2, cy + 2); put('sawmill', cx - 2, cy + 2); put('house', cx, cy + 3);
+  run(s, 120);
+  assert.ok(s.done['Postaw chatę drwala'] && s.done['Postaw dom'] && !s.done['Postaw kamieniołom']);
+  assert.equal(GOALS[s.goal].t, 'Postaw kamieniołom');
+  removeAt(s, wc.x, wc.y);
+  run(s, 5);
+  assert.ok(s.done['Postaw chatę drwala'], 'wyburzenie nie cofa celu');
+  assert.equal(deserialize(serialize(s)).goal, s.goal);
+  // stary zapis: tylko numer celu, wyzerowany po zmianie listy, a drwala już nie ma
   const raw = JSON.parse(serialize(s));
-  delete raw.gv; raw.goal = 7;
+  delete raw.done; delete raw.gv; raw.goal = 0;
   const old = deserialize(JSON.stringify(raw));
-  assert.equal(old.goal, 0);
-  run(old, 5);
+  assert.ok(old.done['Postaw chatę drwala'] && old.done['Postaw tartak'] && old.done['Postaw dom'], 'wcześniejsze cele uznane za zrobione');
+  assert.ok(!old.done['Postaw przystań i wyślij wyprawę'] && !old.done['Zbuduj zamek']);
+  assert.equal(GOALS[old.goal].t, 'Postaw chatę rybaka nad wodą');
+  // cel spełniony poza kolejnością też się zalicza
+  put('castle', cx - 3, cy - 3); Object.assign(hq.out, { plank: 100, stone: 100 });
+  run(s, 200);
+  assert.ok(s.done['Zbuduj zamek']);
 });
 
 test('wydanie wszystkich desek przed tartakiem nie blokuje gry', () => {

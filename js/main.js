@@ -405,7 +405,7 @@ function showHelp() {
 }
 function showGoals() {
   const ol = el('ol');
-  sim.GOALS.forEach((g, i) => ol.append(el('li', i < state.goal ? 'done' : i === state.goal ? 'cur' : null, g.t)));
+  sim.GOALS.forEach((g, i) => ol.append(el('li', state.done[g.t] ? 'done' : i === state.goal ? 'cur' : null, g.t)));
   const c = el('div', 'col'); c.append(btn('Wróć', showMenu, 'ghost'));
   modal(el('h2', null, 'Cele'), ol, c);
 }

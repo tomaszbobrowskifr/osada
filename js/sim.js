@@ -34,24 +34,27 @@ export const GOALS = [
   { t: 'Postaw młyn', f: s => has(s, 'mill') },
   { t: 'Postaw piekarnię', f: s => has(s, 'bakery') },
   { t: 'Osiągnij 12 osadników', f: s => s.settlers.length >= 12 },
-  { t: 'Zgromadź 20 desek i 20 kamieni', f: s => stock(s, 'plank') >= 20 && stock(s, 'stone') >= 20 },
+  { t: 'Zgromadź 20 desek i 20 kamieni', e: 1, f: s => stock(s, 'plank') >= 20 && stock(s, 'stone') >= 20 },
   { t: 'Osiągnij 25 osadników', f: s => s.settlers.length >= 25 },
   { t: 'Postaw kopalnię rudy przy złożu', f: s => has(s, 'mine') },
   { t: 'Postaw kuźnię', f: s => has(s, 'smithy') },
   { t: 'Ulepsz dowolny budynek', f: s => s.buildings.some(b => b.lvl === 2 && b.type !== 'castle') },
   { t: 'Postaw skład', f: s => has(s, 'store') },
-  { t: 'Zgromadź 30 porcji żywności', f: s => stock(s, 'food') >= 30 },
+  { t: 'Zgromadź 30 porcji żywności', e: 1, f: s => stock(s, 'food') >= 30 },
   { t: 'Postaw targ', f: s => has(s, 'market') },
   { t: 'Postaw hodowlę świń i rzeźnię', f: s => has(s, 'ranch') && has(s, 'butcher') },
   { t: 'Postaw browar i karczmę', f: s => has(s, 'brewery') && has(s, 'tavern') },
   { t: 'Postaw kopalnię złota i mennicę', f: s => has(s, 'goldmine') && has(s, 'mint') },
-  { t: 'Zrealizuj 3 zlecenia kupców', f: s => (s.ordersDone || 0) >= 3 },
-  { t: 'Postaw przystań i wyślij wyprawę', f: s => (s.trips || 0) >= 1 },
-  { t: 'Upiększ osadę: zdobądź 6 punktów uroku', f: s => charmOf(s) >= 6 },
+  { t: 'Zrealizuj 3 zlecenia kupców', c: 1, f: s => (s.ordersDone || 0) >= 3 },
+  { t: 'Postaw przystań i wyślij wyprawę', c: 1, f: s => (s.trips || 0) >= 1 },
+  { t: 'Upiększ osadę: zdobądź 6 punktów uroku', c: 1, f: s => charmOf(s) >= 6 },
   { t: 'Osiągnij 40 osadników', f: s => s.settlers.length >= 40 },
   { t: 'Zbuduj zamek', f: s => has(s, 'castle') },
   { t: 'Rozbuduj zamek do czwartego etapu', f: s => s.buildings.some(b => b.type === 'castle' && b.lvl >= 4) },
 ];
+
+/** Numer pierwszego niezaliczonego celu (albo długość listy, gdy wszystkie zrobione). */
+const nextGoal = (state) => { const i = GOALS.findIndex(g => !state.done[g.t]); return i < 0 ? GOALS.length : i; };
 
 // ---------- losowość ----------
 function rnd(state) {
@@ -273,7 +276,7 @@ export function newGame(seed = (Math.random() * 2 ** 31) | 0, size = 48) {
   const s = {
     v: 1, gv: GOALS_V, w: size, h: size, seed, rng: seed | 0, time: 0, nextId: 1,
     terrain: mk(N), tree: mk(N), rock: mk(N), ore: mk(N), gold: mk(N), road: mk(N), field: mk(N), bld: mk(N),
-    buildings: [], settlers: [], eat: 0, grow: 0, hungry: false, goal: 0, sec: 0, asg: 0,
+    buildings: [], settlers: [], eat: 0, grow: 0, hungry: false, goal: 0, done: {}, sec: 0, asg: 0,
   };
   genMap(s);
   const cx = W >> 1, cy = H >> 1;
@@ -295,8 +298,18 @@ export function deserialize(str) {
   s.w = s.w || 48; s.h = s.h || 48;
   if (s.terrain.length !== s.w * s.h) throw new Error('Nieprawidłowy zapis gry');
   setDims(s.w, s.h);
-  if (s.gv !== GOALS_V) { s.gv = GOALS_V; s.goal = 0; }   // lista celów się zmieniła: przelicz od początku
   derive(s);
+  // Cele zalicza się raz na zawsze, w dowolnej kolejności. Starsze zapisy pamiętały tylko numer bieżącego celu
+  // (zerowany przy każdej zmianie listy), więc odtwarzamy z nich, co się da: wszystko przed najdalszym
+  // celem spełnionym teraz uznajemy za dawno zrobione. Nie dotyczy to nowych celów z licznikami.
+  if (!s.done) {
+    s.done = {};
+    let last = (s.gv === GOALS_V ? s.goal || 0 : 0) - 1;
+    GOALS.forEach((g, i) => { if (!g.c && !g.e && g.f(s)) last = Math.max(last, i); });
+    GOALS.forEach((g, i) => { if (g.c ? g.f(s) : i <= last) s.done[g.t] = 1; });
+  }
+  s.gv = GOALS_V;
+  s.goal = nextGoal(s);
   // zapisy sprzed wprowadzenia rudy i złota dostają złoża na wolnej trawie
   const hadOre = Array.isArray(s.ore), hadGold = Array.isArray(s.gold);
   if (!hadOre) s.ore = mk(N);
@@ -802,10 +815,12 @@ function everySecond(state, ev) {
     if (state.aid >= 20) { state.aid = 0; hq.out.plank = 1; }
   } else state.aid = 0;
   // cele
-  while (state.goal < GOALS.length && GOALS[state.goal].f(state)) {
-    ev.push({ k: 'goal', t: GOALS[state.goal].t, last: state.goal === GOALS.length - 1 });
-    state.goal++;
+  for (const g of GOALS) {
+    if (state.done[g.t] || !g.f(state)) continue;
+    state.done[g.t] = 1;
+    ev.push({ k: 'goal', t: g.t, last: nextGoal(state) === GOALS.length });
   }
+  state.goal = nextGoal(state);
 }
 
 export function tick(state, dt, ev = []) {
