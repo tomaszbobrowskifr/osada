@@ -413,6 +413,27 @@ function drawSettler(ctx, state, s, t) {
 }
 
 // ---------- świat ----------
+// ---------- żywa mapa: tylko dla oka, bez wpływu na grę ----------
+const SMOKE = { hq: [7, -30], house: [6, -24], bakery: [-6, -26], smithy: [6, -26], tavern: [-7, -27], brewery: [0, -24], butcher: [0, -24], mint: [0, -24] };
+export const DAY_LEN = 200;
+/** Jak ciemno jest teraz (0 dzień, 1 środek nocy). Noc to ostatnia ćwiartka doby. */
+export function nightOf(time) {
+  const p = (time % DAY_LEN) / DAY_LEN;
+  if (p < 0.74) return 0;
+  return Math.min(1, (p - 0.74) / 0.05, (1 - p) / 0.05);
+}
+function drawDeer(ctx, px, py, face, t, a) {
+  ctx.save(); ctx.globalAlpha = a; ctx.translate(px, py); ctx.scale(face, 1);
+  ell(ctx, 0, 4, 6, 1.6, 'rgba(0,0,0,.2)');
+  ctx.strokeStyle = '#5a3a1c'; ctx.lineWidth = 1.3; ctx.beginPath();
+  const l = Math.sin(t * 3) * 0.8;
+  ctx.moveTo(-3, 0); ctx.lineTo(-3 + l, 4); ctx.moveTo(3, 0); ctx.lineTo(3 - l, 4); ctx.stroke();
+  ell(ctx, 0, -2, 5.5, 3.2, '#b07a45'); ctx.strokeStyle = OUT; ctx.lineWidth = 0.7; ctx.stroke();
+  ell(ctx, 6, -6, 2.2, 2, '#b07a45'); ctx.stroke();
+  ell(ctx, -5.2, -3, 1.2, 1.2, '#f5efe0');
+  ctx.strokeStyle = '#7a5a34'; ctx.lineWidth = 0.9; ctx.beginPath(); ctx.moveTo(6, -8); ctx.lineTo(5, -12); ctx.moveTo(5.5, -10); ctx.lineTo(3.8, -11); ctx.moveTo(7, -8); ctx.lineTo(8.5, -12); ctx.moveTo(7.8, -10); ctx.lineTo(9.6, -10.6); ctx.stroke();
+  ctx.restore();
+}
 export function render(ctx, state, cam, vw, vh, ui, now) {
   const t = now / 1000, z = cam.z;
   const se = seasonOf(state), GRASS = GRASS_BY_SEASON[se];
@@ -503,6 +524,19 @@ export function render(ctx, state, cam, vw, vh, ui, now) {
     ctx.fillStyle = 'rgba(255,240,190,.75)'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5;
     for (const i of ui.plan) { ctx.beginPath(); ctx.arc((i % W) * T + T / 2, ((i / W) | 0) * T + T / 2, 7, 0, 6.2832); ctx.fill(); ctx.stroke(); }
   }
+  // sarny na polanach przy lesie
+  const fx = [];
+  for (let k = 0; k < Math.ceil(W * H / 70); k++) {
+    const life = 55, tt = state.time + k * 17.3, ep = Math.floor(tt / life), p = (tt % life) / life;
+    const x = 2 + Math.floor(hash2(k, ep, 5) * (W - 4)), y = 2 + Math.floor(hash2(k, ep, 6) * (H - 4)), i = idx(x, y);
+    if (x < x0 || x > x1 || y < y0 || y > y1) continue;
+    if (terrain[i] !== 0 || tree[i] || rock[i] || road[i] || field[i] || bld[i] || state.ore[i] || state.gold[i]) continue;
+    if (!(tree[i - 1] || tree[i + 1] || tree[i - W] || tree[i + W])) continue;
+    let nearB = false; for (const b of state.buildings) if (Math.abs(b.x - x) < 4 && Math.abs(b.y - y) < 4) { nearB = true; break; }
+    if (nearB) continue;
+    const sw = Math.sin(p * 6.2832 * 2);
+    drawDeer(ctx, (x + 0.5 + sw * 0.25) * T, (y + 0.55) * T, Math.cos(p * 6.2832 * 2) >= 0 ? 1 : -1, t, Math.min(1, p * 12, (1 - p) * 12));
+  }
   // obiekty rzędami (dalsze najpierw)
   const rows = new Map();
   for (const s of state.settlers) {
@@ -524,6 +558,7 @@ export function render(ctx, state, cam, vw, vh, ui, now) {
         const b = getB(state, bld[i]), cx = x * T + T / 2, by = y * T + T - 4;
         if (!b) continue;
         if (b.built) drawBuilding(ctx, b.type, cx, by, b.type === 'castle' ? T * 1.3 : T, t, b.type === 'port' ? (b.trip ? 0 : 1) : b.lvl || 1); else drawSite(ctx, b, cx, by);
+        if (b.built) fx.push([b, cx, by]);
         if (b.lvl >= 2 && b.type !== 'castle') for (let n = 0; n < b.lvl - 1; n++) {
           ctx.fillStyle = '#f2c230'; ctx.strokeStyle = OUT; ctx.lineWidth = 0.8; ctx.beginPath();
           for (let k = 0; k < 10; k++) { const a = -1.5708 + k * 0.6283, r = k % 2 ? 2 : 4.5; ctx.lineTo(cx + 11 - n * 9 + Math.cos(a) * r, by - 25 + Math.sin(a) * r); }
@@ -542,6 +577,35 @@ export function render(ctx, state, cam, vw, vh, ui, now) {
     const list = rows.get(y);
     if (list) for (const s of list) drawSettler(ctx, state, s, t);
     for (const r of state.raiders) if (Math.floor(r.y) === y && r.wait <= 0) drawRaider(ctx, state, r, t);
+  }
+  // dym z kominów
+  for (const [b, cx, by] of fx) {
+    const sm = SMOKE[b.type];
+    if (!sm || (B[b.type].worker && (!b.worker || b.paused))) continue;
+    for (let k = 0; k < 3; k++) {
+      const p = ((t * 0.35 + k / 3 + b.id * 0.37) % 1);
+      ell(ctx, cx + sm[0] + Math.sin(p * 5 + b.id) * 2 + p * 4, by + sm[1] - p * 16, 2 + p * 3.5, 2 + p * 3, `rgba(245,245,245,${0.5 * (1 - p)})`);
+    }
+  }
+  // ptaki
+  for (let k = 0; k < (se === 3 ? 1 : 4); k++) {
+    const span = W * T + 300, bx = ((t * (24 + k * 5) + k * 371) % span) - 150, byy = hash2(k, 3, 8) * H * T + Math.sin(t * 0.6 + k) * 24;
+    const f = Math.sin(t * 9 + k) * 3;
+    ell(ctx, bx + 10, byy + 26, 3, 1.2, 'rgba(0,0,0,.15)');
+    ctx.strokeStyle = '#2b2b33'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(bx - 5, byy - 2 + f); ctx.lineTo(bx, byy); ctx.lineTo(bx + 5, byy - 2 + f); ctx.stroke();
+  }
+  // noc: granatowa zasłona i światła w oknach
+  const night = ui.night === false ? 0 : nightOf(state.time);
+  if (night > 0) {
+    ctx.fillStyle = `rgba(14,22,60,${0.42 * night})`;
+    ctx.fillRect(cam.x - vw / z, cam.y - vh / z, 2 * vw / z, 2 * vh / z);
+    for (const [b, cx, by] of fx) {
+      if (B[b.type].charm || B[b.type].port) continue;
+      const g = ctx.createRadialGradient(cx, by - 6, 1, cx, by - 6, 20);
+      g.addColorStop(0, `rgba(255,214,120,${0.55 * night})`); g.addColorStop(1, 'rgba(255,214,120,0)');
+      ctx.fillStyle = g; ctx.fillRect(cx - 20, by - 26, 40, 40);
+      ctx.fillStyle = `rgba(255,236,170,${night})`; ctx.fillRect(cx + 2, by - 9, 3.5, 3.5);
+    }
   }
   if (ui.ghost) {
     const g = ui.ghost, cx = g.x * T + T / 2, cy = g.y * T + T / 2, r = B[g.type].radius;

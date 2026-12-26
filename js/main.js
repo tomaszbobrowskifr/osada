@@ -10,7 +10,7 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 
 let state;
 const cam = { x: 0, y: 0, z: 1.4 };
-const ui = { tool: null, selected: 0, anchor: -1, ghost: null, plan: null };
+const ui = { tool: null, selected: 0, anchor: -1, ghost: null, plan: null, night: localStorage.getItem('osada.night') !== '0' };
 let speed = 1, vw = 0, vh = 0;
 
 // ---------- zapis ----------
@@ -397,6 +397,7 @@ function showHelp() {
       <li><b>Przystań:</b> stoi przy wodzie. Za 10 żywności i 4 deski łódź płynie na wyprawę i po 2 minutach przywozi losowy ładunek: kamień, rudę, złoto, monety, narzędzia i inne.</li>
       <li><b>Mosty:</b> drogę można poprowadzić przez wodę. Każde pole mostu kosztuje 2 deski. Most otwiera dostęp do wysp i drugiego brzegu.</li>
       <li><b>Ozdoby:</b> studnia, klomb i pomnik dodają osadzie uroku. Im więcej uroku (do 8), tym częściej przybywają nowi osadnicy.</li>
+      <li><b>Dzień i noc:</b> pod koniec każdej doby na chwilę zapada zmrok i w oknach zapalają się światła. To tylko ozdoba; noc można wyłączyć w menu.</li>
       <li><b>Szkoła i nauka:</b> szkoła gromadzi wiedzę (do 40 punktów). Stuknij szkołę i „Nauka”, żeby odkryć wynalazek, np. szybszych osadników albo trzeci poziom budynków.</li>
       <li><b>Trzeci poziom:</b> po odkryciu architektury budynki i domy z poziomu 2 można ulepszyć jeszcze raz za 5 narzędzi, 6 desek i 2 monety. Dom mieści wtedy 10 osadników.</li>
       <li><b>Rabusie:</b> gdy osada ma 12 osadników, co kilka minut przychodzą rabusie. Nikogo nie krzywdzą i niczego nie niszczą: biorą po kilka towarów z magazynu i uciekają. Wieża strażnicza i koszary przepędzają tych, którzy wejdą w zasięg, a odebrany łup wraca. Rabusiów można wyłączyć w menu.</li>
@@ -426,6 +427,7 @@ function showMenu() {
     btn('Cele', showGoals),
     btn('Jak grać', showHelp),
     btn(`Rabusie: ${state.peace ? 'wyłączeni' : 'włączeni'}`, () => { sim.setPeace(state, !state.peace); save(); showMenu(); }),
+    btn(`Noc: ${ui.night ? 'włączona' : 'wyłączona'}`, () => { ui.night = !ui.night; localStorage.setItem('osada.night', ui.night ? '1' : '0'); showMenu(); }),
     btn(`Dźwięk: ${soundOn ? 'włączony' : 'wyłączony'}`, () => { soundOn = !soundOn; localStorage.setItem('osada.sound', soundOn ? '1' : '0'); unlockSound(); showMenu(); }),
     btn('Eksportuj zapis do pliku', exportSave),
     btn('Wczytaj zapis z pliku', () => $('file').click()),
