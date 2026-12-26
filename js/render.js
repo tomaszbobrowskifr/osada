@@ -1,6 +1,23 @@
 // Rysowanie świata na canvasie. Cała grafika powstaje w kodzie.
 import { W, H, idx, inMap, hash2, getB, seasonOf } from './sim.js';
-import { B, upgCostOf } from './defs.js';
+import { B, upgCostOf, sizeOf } from './defs.js';
+/** Skala rysunku budynku zależnie od zajmowanych pól. */
+const scaleOf = (type, w = 1, h = 1) => (w > 1 ? (h > 1 ? 1.9 : 1.5) : type === 'castle' ? 1.3 : 1);
+// Od kiedy budynek ma dany kłopot: dymek pokazujemy dopiero, gdy kłopot trwa, żeby nie migał.
+const trouble = new Map();
+const NORES_ICON = { woodcutter: 'log', forester: 'log', quarry: 'stone', mine: 'ore', goldmine: 'gold', fisher: 'food', hunter: 'food', farm: 'grain' };
+function troubleOf(state, b) {
+  if (!b.built || !B[b.type].worker || b.paused) return null;
+  let k = null;
+  if (!b.worker) k = ['pop', 'miss'];
+  else if (b.st === 'nores') k = [NORES_ICON[b.type] || 'log', 'miss'];
+  else if (b.st === 'noinput' && B[b.type].proc) k = [B[b.type].proc.in, 'want'];
+  else if (b.st === 'full') k = [Object.keys(b.out).find(g => b.out[g] > 0) || 'plank', 'full'];
+  const prev = trouble.get(b.id);
+  if (!k) { if (prev) trouble.delete(b.id); return null; }
+  if (!prev || prev.k !== k[1] + k[0] || prev.t > state.time) { trouble.set(b.id, { k: k[1] + k[0], t: state.time }); return null; }
+  return state.time - prev.t >= (k[1] === 'full' ? 20 : 6) ? k : null;
+}
 
 export const T = 32;
 const GRASS_BY_SEASON = [
@@ -512,9 +529,9 @@ export function render(ctx, state, cam, vw, vh, ui, now) {
   // zaznaczenia pod obiektami
   const sel = ui.selected && getB(state, ui.selected);
   if (sel) {
-    const cx = sel.x * T + T / 2, cy = sel.y * T + T / 2, r = B[sel.type].radius;
+    const cx = sel.x * T + T / 2, cy = sel.y * T + T / 2, r = B[sel.type].radius, sw = sel.w || 1, sh = sel.h || 1;
     if (r) { ctx.fillStyle = 'rgba(255,255,255,.13)'; ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = 1.5; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.arc(cx, cy, (r + 0.5) * T, 0, 6.2832); ctx.fill(); ctx.stroke(); ctx.setLineDash([]); }
-    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.strokeRect(sel.x * T + 1, sel.y * T + 1, T - 2, T - 2);
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.strokeRect(sel.x * T + 1, (sel.y - sh + 1) * T + 1, sw * T - 2, sh * T - 2);
   }
   if (ui.anchor >= 0) {
     const ax = (ui.anchor % W) * T + T / 2, ay = ((ui.anchor / W) | 0) * T + T / 2;
@@ -555,23 +572,25 @@ export function render(ctx, state, cam, vw, vh, ui, now) {
       else if (state.ore[i]) drawOre(ctx, x, y, state.ore[i]);
       else if (state.gold[i]) drawOre(ctx, x, y, state.gold[i], true);
       else if (bld[i]) {
-        const b = getB(state, bld[i]), cx = x * T + T / 2, by = y * T + T - 4;
-        if (!b) continue;
-        if (b.built) drawBuilding(ctx, b.type, cx, by, b.type === 'castle' ? T * 1.3 : T, t, b.type === 'port' ? (b.trip ? 0 : 1) : b.lvl || 1); else drawSite(ctx, b, cx, by);
-        if (b.built) fx.push([b, cx, by]);
+        const b = getB(state, bld[i]);
+        if (!b || b.x !== x || b.y !== y) continue;   // rysujemy raz, od kotwicy
+        const sc = scaleOf(b.type, b.w, b.h), cx = (x + (b.w || 1) / 2) * T, by = y * T + T - 4;
+        if (b.built) drawBuilding(ctx, b.type, cx, by, T * sc, t, b.type === 'port' ? (b.trip ? 0 : 1) : b.lvl || 1); else drawSite(ctx, b, cx, by);
+        if (b.built) fx.push([b, cx, by, sc]);
         if (b.lvl >= 2 && b.type !== 'castle') for (let n = 0; n < b.lvl - 1; n++) {
           ctx.fillStyle = '#f2c230'; ctx.strokeStyle = OUT; ctx.lineWidth = 0.8; ctx.beginPath();
-          for (let k = 0; k < 10; k++) { const a = -1.5708 + k * 0.6283, r = k % 2 ? 2 : 4.5; ctx.lineTo(cx + 11 - n * 9 + Math.cos(a) * r, by - 25 + Math.sin(a) * r); }
+          for (let k = 0; k < 10; k++) { const a = -1.5708 + k * 0.6283, r = k % 2 ? 2 : 4.5; ctx.lineTo(cx + 11 * sc - n * 9 + Math.cos(a) * r, by - 25 * sc + Math.sin(a) * r); }
           ctx.closePath(); ctx.fill(); ctx.stroke();
         }
         if (b.upg) {
           let need = 0, got = 0;
           const uc = upgCostOf(b) || {};
           for (const g in uc) { need += uc[g]; got += Math.min(uc[g], b.del[g] || 0); }
-          ctx.fillStyle = 'rgba(59,42,22,.75)'; ctx.fillRect(cx - 12, by - 33, 24, 4);
-          ctx.fillStyle = '#7fd36a'; ctx.fillRect(cx - 11, by - 32, 22 * ((need ? got / need : 1) * 0.5 + b.prog * 0.5), 2);
+          ctx.fillStyle = 'rgba(59,42,22,.75)'; ctx.fillRect(cx - 12, by - 33 * sc, 24, 4);
+          ctx.fillStyle = '#7fd36a'; ctx.fillRect(cx - 11, by - 32 * sc, 22 * ((need ? got / need : 1) * 0.5 + b.prog * 0.5), 2);
         }
-        if (b.built && B[b.type].worker && !b.paused && (!b.worker || b.st === 'nores')) marks.push([cx, by - 34, b.worker ? '#d9534f' : '#e0a020']);
+        const tr = troubleOf(state, b);
+        if (tr) marks.push([cx, by - 36 * sc, tr[0], tr[1]]);
       }
     }
     const list = rows.get(y);
@@ -579,12 +598,12 @@ export function render(ctx, state, cam, vw, vh, ui, now) {
     for (const r of state.raiders) if (Math.floor(r.y) === y && r.wait <= 0) drawRaider(ctx, state, r, t);
   }
   // dym z kominów
-  for (const [b, cx, by] of fx) {
+  for (const [b, cx, by, sc] of fx) {
     const sm = SMOKE[b.type];
     if (!sm || (B[b.type].worker && (!b.worker || b.paused))) continue;
     for (let k = 0; k < 3; k++) {
       const p = ((t * 0.35 + k / 3 + b.id * 0.37) % 1);
-      ell(ctx, cx + sm[0] + Math.sin(p * 5 + b.id) * 2 + p * 4, by + sm[1] - p * 16, 2 + p * 3.5, 2 + p * 3, `rgba(245,245,245,${0.5 * (1 - p)})`);
+      ell(ctx, cx + sm[0] * sc + Math.sin(p * 5 + b.id) * 2 + p * 4, by + sm[1] * sc - p * 16, 2 + p * 3.5, 2 + p * 3, `rgba(245,245,245,${0.5 * (1 - p)})`);
     }
   }
   // ptaki
@@ -608,15 +627,22 @@ export function render(ctx, state, cam, vw, vh, ui, now) {
     }
   }
   if (ui.ghost) {
-    const g = ui.ghost, cx = g.x * T + T / 2, cy = g.y * T + T / 2, r = B[g.type].radius;
+    const g = ui.ghost, cx = g.x * T + T / 2, cy = g.y * T + T / 2, r = B[g.type].radius, [gw, gh] = g.size || sizeOf(g.type);
+    if (r) {   // zasięgi stojących już budynków tego typu, żeby się nie dublowały
+      ctx.strokeStyle = 'rgba(255,255,255,.45)'; ctx.fillStyle = 'rgba(255,255,255,.06)'; ctx.lineWidth = 1;
+      for (const o of state.buildings) if (o.type === g.type && o.id !== ui.moving) { ctx.beginPath(); ctx.arc(o.x * T + T / 2, o.y * T + T / 2, (r + 0.5) * T, 0, 6.2832); ctx.fill(); ctx.stroke(); }
+    }
     if (r) { ctx.fillStyle = 'rgba(255,255,255,.13)'; ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = 1.5; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.arc(cx, cy, (r + 0.5) * T, 0, 6.2832); ctx.fill(); ctx.stroke(); ctx.setLineDash([]); }
-    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.strokeRect(g.x * T + 1, g.y * T + 1, T - 2, T - 2);
-    ctx.globalAlpha = 0.6 + Math.sin(t * 5) * 0.15; drawBuilding(ctx, g.type, cx, g.y * T + T - 4, T, t); ctx.globalAlpha = 1;
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.strokeRect(g.x * T + 1, (g.y - gh + 1) * T + 1, gw * T - 2, gh * T - 2);
+    ctx.globalAlpha = 0.6 + Math.sin(t * 5) * 0.15; drawBuilding(ctx, g.type, (g.x + gw / 2) * T, g.y * T + T - 4, T * scaleOf(g.type, gw, gh), t); ctx.globalAlpha = 1;
   }
-  for (const [mx, my, c] of marks) {
-    const yy = my + Math.sin(t * 4) * 1.5;
-    ell(ctx, mx, yy, 6, 6, c); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.2; ctx.stroke();
-    ctx.fillStyle = '#fff'; ctx.fillRect(mx - 1, yy - 4, 2, 5); ctx.fillRect(mx - 1, yy + 2, 2, 2);
+  // dymki nad budynkami: czego brakuje (przekreślone), na co czeka (pomarańczowa obwódka), czego ma pełno (zielona)
+  for (const [mx, my, good, kind] of marks) {
+    const yy = my + Math.sin(t * 4) * 1.5, col = kind === 'miss' ? '#d9534f' : kind === 'want' ? '#e0a020' : '#3f8f4a';
+    ell(ctx, mx, yy, 8.5, 8.5, '#fffaf0'); ctx.strokeStyle = col; ctx.lineWidth = 1.8; ctx.stroke();
+    poly(ctx, [mx - 3, yy + 8, mx + 3, yy + 8, mx, yy + 12], col);
+    drawGood(ctx, good, mx, yy, 11);
+    if (kind === 'miss') { ctx.strokeStyle = '#d9534f'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(mx - 6, yy + 6); ctx.lineTo(mx + 6, yy - 6); ctx.stroke(); }
   }
   ctx.restore();
 }

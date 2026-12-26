@@ -1,17 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { setPaused, startUpgrade, stock, trade, canTrade, MAP_SIZES, seasonOf, canFillOrder, fillOrder, planRoad, SCENARIOS, moveBuilding, canMove, prodRate, research, canResearch, canUpgrade, startRaid, setPeace, EVENTS, canAcceptEvent, resolveEvent, canSendTrip, sendTrip, bridgeCost, charmOf, newGame, tick, place, canPlace, GOALS, placeRoad, removeAt, serialize, deserialize, hqOf, housingOf, idx, W, H, findPath } from '../js/sim.js';
+import { setPaused, startUpgrade, stock, trade, canTrade, MAP_SIZES, seasonOf, canFillOrder, fillOrder, planRoad, tilesOf, SCENARIOS, moveBuilding, canMove, prodRate, research, canResearch, canUpgrade, startRaid, setPeace, EVENTS, canAcceptEvent, resolveEvent, canSendTrip, sendTrip, bridgeCost, charmOf, newGame, tick, place, canPlace, GOALS, placeRoad, removeAt, serialize, deserialize, hqOf, housingOf, idx, W, H, findPath } from '../js/sim.js';
 
 const DT = 1 / 30;
 const run = (s, seconds, ev = []) => { for (let i = 0; i < seconds * 30; i++) tick(s, DT, ev); return ev; };
-function near(s, x, y) {
-  for (let r = 0; r < 6; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++)
-    if (canPlace(s, 'house', x + dx, y + dy).ok) return [x + dx, y + dy];
+function near(s, x, y, type = 'house') {
+  for (let r = 0; r < 8; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++)
+    if (canPlace(s, type, x + dx, y + dy).ok) return [x + dx, y + dy];
   throw new Error('brak miejsca');
 }
 function setup(seed = 12345) {
   const s = newGame(seed), cx = W >> 1, cy = H >> 1;
-  const put = (t, x, y) => place(s, t, ...near(s, x, y));
+  const put = (t, x, y) => place(s, t, ...near(s, x, y, t));
   return { s, cx, cy, put };
 }
 
@@ -432,7 +432,7 @@ test('przystań: tylko przy wodzie, wyprawa kosztuje i wraca z ładunkiem', () =
 
 test('wydarzenia: pojawiają się, dają się przyjąć lub odrzucić i wygasają', () => {
   const { s, cx, cy, put } = setup(31);
-  const hq = hqOf(s); Object.assign(hq.out, { plank: 100, stone: 100, food: 5000, coin: 0 });
+  const hq = hqOf(s); Object.assign(hq.out, { plank: 100, stone: 100, food: 5000, coin: 1 });
   put('house', cx + 2, cy + 2); put('house', cx - 2, cy + 2); put('house', cx, cy + 3);
   const seen = new Set(), luck = new Set();
   let expired = 0;
@@ -442,7 +442,8 @@ test('wydarzenia: pojawiają się, dają się przyjąć lub odrzucić i wygasaj�
     if (!s.event) continue;
     const id = s.event.id; seen.add(id);
     assert.ok(EVENTS[id]);
-    if (id === 'smith') { assert.equal(canAcceptEvent(s), false); hq.out.coin = 3; const t = stock(s, 'tool'); assert.ok(resolveEvent(s, true)); assert.equal(stock(s, 'tool'), t + 2); assert.equal(stock(s, 'coin'), 0); hq.out.coin = 1; }
+    if (s.settlers.length + 2 > housingOf(s)) s.settlers.length = Math.max(5, housingOf(s) - 3);   // zostaw miejsce dla wędrowców
+    if (id === 'smith') { hq.out.coin = 1; assert.equal(canAcceptEvent(s), false); hq.out.coin = 3; const t = stock(s, 'tool'); assert.ok(resolveEvent(s, true)); assert.equal(stock(s, 'tool'), t + 2); assert.equal(stock(s, 'coin'), 0); hq.out.coin = 1; }
     else if (id === 'wanderers') { const p = s.settlers.length, f = stock(s, 'food'); assert.ok(resolveEvent(s, true)); assert.equal(s.settlers.length, p + 2); assert.equal(stock(s, 'food'), f - 8); }
     else if (id === 'feast') { assert.ok(resolveEvent(s, true)); assert.ok(s.cheer >= s.time + 179); }
     else if (seen.size % 2) { const st = stock(s, 'stone'); assert.ok(resolveEvent(s, false)); assert.equal(stock(s, 'stone'), st); }
@@ -547,4 +548,58 @@ test('scenariusze: mapy są grywalne, cele i limity działają', () => {
   ev = run(sg, 330);
   assert.ok(ev.some(e => e.k === 'raid'), 'oblężenie: napad mimo 5 osadników');
   assert.equal(newGame(10).scen, null);
+});
+
+test('rozmiary: duże budynki zajmują kilka pól, stare zostają na jednym', () => {
+  const { s, cx, cy } = setup(71);
+  const hq = hqOf(s); Object.assign(hq.out, { plank: 200, stone: 200, food: 900 });
+  assert.equal(tilesOf(hq).length, 4);
+  for (const i of tilesOf(hq)) assert.equal(s.bld[i], hq.id);
+  const [x, y] = near(s, cx - 5, cy + 3, 'sawmill');
+  assert.equal(canPlace(s, 'house', x + 1, y).ok, true);
+  const sm = place(s, 'sawmill', x, y);
+  assert.deepEqual([sm.w, sm.h], [2, 1]);
+  assert.equal(s.bld[idx(x + 1, y)], sm.id);
+  assert.equal(canPlace(s, 'house', x + 1, y).ok, false);
+  assert.equal(canPlace(s, 'store', x - 1, y).ok, false, 'nachodzi na tartak');
+  assert.equal(canPlace(s, 'store', s.w - 2, 5).ok, false);
+  assert.ok(canMove(s, sm, x + 1, y).ok, 'przesunięcie o pole na własne miejsce');
+  assert.ok(moveBuilding(s, sm, x + 1, y).ok);
+  assert.equal(s.bld[idx(x, y)], 0); assert.equal(s.bld[idx(x + 2, y)], sm.id);
+  run(s, 120); assert.ok(sm.built);
+  assert.equal(removeAt(s, x + 2, y), 'building');
+  assert.equal(s.bld[idx(x + 1, y)], 0); assert.equal(s.bld[idx(x + 2, y)], 0);
+  // stary zapis: budynki bez rozmiaru zajmują jedno pole i dalej działają
+  const st = place(s, 'store', ...near(s, cx + 3, cy + 4, 'store'));
+  const raw = JSON.parse(serialize(s));
+  const o = raw.buildings.find(b => b.id === st.id); raw.bld[idx(o.x + 1, o.y)] = 0; delete o.w; delete o.h;
+  const old = deserialize(JSON.stringify(raw));
+  const ob = old.buildings.find(b => b.id === st.id);
+  assert.equal(tilesOf(ob).length, 1);
+  run(old, 100); assert.ok(ob.built);
+  assert.equal(removeAt(old, ob.x, ob.y), 'building');
+});
+
+test('sąsiedztwo: ozdoby dają domom miejsca, hałas je odbiera, dostawca przyspiesza warsztat', () => {
+  const { s, cx, cy } = setup(72);
+  const hq = hqOf(s); Object.assign(hq.out, { plank: 300, stone: 300, food: 900 });
+  const [x, y] = near(s, cx - 6, cy + 4);
+  const h = place(s, 'house', x, y);
+  run(s, 100);
+  assert.ok(h.built); assert.equal(h.cf || 0, 0);
+  const base = housingOf(s);
+  const g1 = place(s, 'garden', ...near(s, x + 1, y + 1, 'garden')), g2 = place(s, 'well', ...near(s, x - 1, y + 1, 'well')), g3 = place(s, 'garden', ...near(s, x, y - 1, 'garden'));
+  run(s, 150);
+  assert.ok(g1.built && g2.built && g3.built);
+  assert.equal(h.cf, 2, 'najwyżej +2'); assert.equal(housingOf(s), base + 2);
+  for (const g of [g1, g2, g3]) removeAt(s, g.x, g.y);
+  const q = place(s, 'quarry', ...near(s, x + 2, y, 'quarry'));
+  run(s, 150);
+  assert.ok(q.built); assert.equal(h.cf, -1); assert.equal(housingOf(s), base - 1);
+  const wc = place(s, 'woodcutter', ...near(s, cx + 5, cy + 4, 'woodcutter'));
+  const near2 = place(s, 'sawmill', ...near(s, wc.x + 1, wc.y + 1, 'sawmill'));
+  let far = null;
+  for (let i = 0; i < s.terrain.length && !far; i++) { const fx = i % W, fy = (i / W) | 0; if (Math.abs(fx - wc.x) > 7 && canPlace(s, 'sawmill', fx, fy).ok && Math.hypot(fx - cx, fy - cy) < 12) far = place(s, 'sawmill', fx, fy); }
+  run(s, 200);
+  assert.equal(near2.syn, true); assert.equal(far.syn, false);
 });

@@ -56,8 +56,9 @@ button { font: inherit; color: inherit; border: 0; cursor: pointer; touch-action
   background: #f3e6c8e6; border: 1.5px solid var(--wood2); border-radius: 8px; padding: 2px 0; font-size: 12px; font-weight: 700; pointer-events: none;
 }
 #goal {
+  pointer-events: auto;
   background: #f3e6c8e6; border: 1.5px solid var(--wood2); border-radius: 10px; padding: 5px 10px;
-  font-size: 13px; font-weight: 600; pointer-events: none;
+  font-size: 13px; font-weight: 600;
 }
 #goal small { display: block; font-weight: 700; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: #8a6a3b; }
 #goal:empty { display: none; }

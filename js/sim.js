@@ -1,5 +1,5 @@
 // Symulacja osady: czysta logika, bez rysowania. Stan to zwykłe dane (JSON).
-import { B, upgCostOf, tradeCost, TRIP_COST, TRIP_TIME, GOODS, TECHS, KNOW_MAX } from './defs.js';
+import { B, upgCostOf, tradeCost, TRIP_COST, TRIP_TIME, GOODS, TECHS, KNOW_MAX, sizeOf, NOISY, SYNERGY, NEAR } from './defs.js';
 let TECH = {};   // wynalazki stanu, który właśnie jest liczony
 
 // Rozmiar mapy zależy od gry: ustawia go newGame albo deserialize.
@@ -38,35 +38,35 @@ const MAX_FIELDS = 6;
 
 const has = (s, type) => s.buildings.some(b => b.type === type && b.built);
 export const GOALS = [
-  { t: 'Postaw chatę drwala', f: s => has(s, 'woodcutter') },
-  { t: 'Postaw tartak', f: s => has(s, 'sawmill') },
-  { t: 'Postaw kamieniołom', f: s => has(s, 'quarry') },
-  { t: 'Postaw dom', f: s => has(s, 'house') },
-  { t: 'Postaw chatę rybaka nad wodą', f: s => has(s, 'fisher') },
-  { t: 'Postaw leśniczówkę, żeby las odrastał', f: s => has(s, 'forester') },
-  { t: 'Postaw farmę', f: s => has(s, 'farm') },
-  { t: 'Postaw młyn', f: s => has(s, 'mill') },
-  { t: 'Postaw piekarnię', f: s => has(s, 'bakery') },
+  { t: 'Postaw chatę drwala', b: ['woodcutter'], f: s => has(s, 'woodcutter') },
+  { t: 'Postaw tartak', b: ['sawmill'], f: s => has(s, 'sawmill') },
+  { t: 'Postaw kamieniołom', b: ['quarry'], f: s => has(s, 'quarry') },
+  { t: 'Postaw dom', b: ['house'], f: s => has(s, 'house') },
+  { t: 'Postaw chatę rybaka nad wodą', b: ['fisher'], f: s => has(s, 'fisher') },
+  { t: 'Postaw leśniczówkę, żeby las odrastał', b: ['forester'], f: s => has(s, 'forester') },
+  { t: 'Postaw farmę', b: ['farm'], f: s => has(s, 'farm') },
+  { t: 'Postaw młyn', b: ['mill'], f: s => has(s, 'mill') },
+  { t: 'Postaw piekarnię', b: ['bakery'], f: s => has(s, 'bakery') },
   { t: 'Osiągnij 12 osadników', f: s => s.settlers.length >= 12 },
   { t: 'Zgromadź 20 desek i 20 kamieni', e: 1, f: s => stock(s, 'plank') >= 20 && stock(s, 'stone') >= 20 },
   { t: 'Osiągnij 25 osadników', f: s => s.settlers.length >= 25 },
-  { t: 'Postaw szkołę i odkryj wynalazek', c: 1, f: s => Object.keys(s.tech || {}).length >= 1 },
+  { t: 'Postaw szkołę i odkryj wynalazek', c: 1, b: ['school'], f: s => Object.keys(s.tech || {}).length >= 1 },
   { t: 'Ulepsz budynek do trzeciego poziomu', c: 1, f: s => s.buildings.some(b => b.lvl === 3 && b.type !== 'castle') },
-  { t: 'Postaw wieżę strażniczą', f: s => has(s, 'tower') },
-  { t: 'Postaw kopalnię rudy przy złożu', f: s => has(s, 'mine') },
-  { t: 'Postaw kuźnię', f: s => has(s, 'smithy') },
+  { t: 'Postaw wieżę strażniczą', b: ['tower'], f: s => has(s, 'tower') },
+  { t: 'Postaw kopalnię rudy przy złożu', b: ['mine'], f: s => has(s, 'mine') },
+  { t: 'Postaw kuźnię', b: ['smithy'], f: s => has(s, 'smithy') },
   { t: 'Ulepsz dowolny budynek', f: s => s.buildings.some(b => b.lvl >= 2 && b.type !== 'castle') },
-  { t: 'Postaw skład', f: s => has(s, 'store') },
+  { t: 'Postaw skład', b: ['store'], f: s => has(s, 'store') },
   { t: 'Zgromadź 30 porcji żywności', e: 1, f: s => stock(s, 'food') >= 30 },
-  { t: 'Postaw targ', f: s => has(s, 'market') },
-  { t: 'Postaw hodowlę świń i rzeźnię', f: s => has(s, 'ranch') && has(s, 'butcher') },
-  { t: 'Postaw browar i karczmę', f: s => has(s, 'brewery') && has(s, 'tavern') },
-  { t: 'Postaw kopalnię złota i mennicę', f: s => has(s, 'goldmine') && has(s, 'mint') },
+  { t: 'Postaw targ', b: ['market'], f: s => has(s, 'market') },
+  { t: 'Postaw hodowlę świń i rzeźnię', b: ['ranch', 'butcher'], f: s => has(s, 'ranch') && has(s, 'butcher') },
+  { t: 'Postaw browar i karczmę', b: ['brewery', 'tavern'], f: s => has(s, 'brewery') && has(s, 'tavern') },
+  { t: 'Postaw kopalnię złota i mennicę', b: ['goldmine', 'mint'], f: s => has(s, 'goldmine') && has(s, 'mint') },
   { t: 'Zrealizuj 3 zlecenia kupców', c: 1, f: s => (s.ordersDone || 0) >= 3 },
-  { t: 'Postaw przystań i wyślij wyprawę', c: 1, f: s => (s.trips || 0) >= 1 },
+  { t: 'Postaw przystań i wyślij wyprawę', c: 1, b: ['port'], f: s => (s.trips || 0) >= 1 },
   { t: 'Upiększ osadę: zdobądź 6 punktów uroku', c: 1, f: s => charmOf(s) >= 6 },
   { t: 'Osiągnij 40 osadników', f: s => s.settlers.length >= 40 },
-  { t: 'Zbuduj zamek', f: s => has(s, 'castle') },
+  { t: 'Zbuduj zamek', b: ['castle'], f: s => has(s, 'castle') },
   { t: 'Rozbuduj zamek do czwartego etapu', f: s => s.buildings.some(b => b.type === 'castle' && b.lvl >= 4) },
 ];
 
@@ -103,7 +103,7 @@ export const inMap = (x, y) => x >= 0 && y >= 0 && x < W && y < H;
 export const tileOf = (s) => Math.floor(s.x) + Math.floor(s.y) * W;
 export const getB = (state, id) => state._bm.get(id);
 export const hqOf = (state) => state.buildings[0];
-export const housingOf = (state) => state.buildings.reduce((a, b) => a + (b.built ? (B[b.type].housing || 0) * (b.type === 'castle' ? (b.lvl || 1) : 1) + (b.type === 'house' ? (b.lvl === 3 ? 6 : b.lvl === 2 ? 3 : 0) : 0) : 0), 0);
+export const housingOf = (state) => state.buildings.reduce((a, b) => a + (b.built ? (B[b.type].housing || 0) * (b.type === 'castle' ? (b.lvl || 1) : 1) + (b.type === 'house' ? (b.lvl === 3 ? 6 : b.lvl === 2 ? 3 : 0) + (b.cf || 0) : 0) : 0), 0);
 const isStore = (b) => b.built && !!B[b.type].store;
 /** Łączny zapas towaru we wszystkich magazynach. */
 export function stock(state, g) {
@@ -299,7 +299,7 @@ export function trade(state, give, get) {
   hq.out[get] = (hq.out[get] || 0) + 1;
   return true;
 }
-const speedOf = (b) => (b.lvl === 3 ? 0.4 : b.lvl === 2 ? 0.6 : 1) * (TECH.craft ? 0.85 : 1);
+const speedOf = (b) => (b.lvl === 3 ? 0.4 : b.lvl === 2 ? 0.6 : 1) * (TECH.craft ? 0.85 : 1) * (b.syn ? 0.85 : 1);
 const capOf = (b) => (b.lvl === 3 ? CAP + 4 : b.lvl === 2 ? CAP + 2 : CAP);
 
 function derive(state) {
@@ -383,6 +383,7 @@ export function newGame(seed = (Math.random() * 2 ** 31) | 0, size = 48, scen = 
   genMap(s);
   const cx = W >> 1, cy = H >> 1;
   s._bm = new Map();
+  for (const i of [idx(cx, cy), idx(cx + 1, cy), idx(cx, cy - 1), idx(cx + 1, cy - 1)]) { s.terrain[i] = 0; s.tree[i] = 0; s.rock[i] = 0; s.ore[i] = 0; s.gold[i] = 0; }
   const hq = addBuilding(s, 'hq', cx, cy);
   hq.built = true;
   hq.out = { log: 0, plank: 24, stone: 12, grain: 0, flour: 0, food: 30, pig: 0, beer: 0, ore: 0, tool: 0, gold: 0, coin: 0 };
@@ -425,10 +426,36 @@ export function deserialize(str) {
   return s;
 }
 
-function addBuilding(state, type, x, y) {
-  const b = { id: state.nextId++, type, x, y, built: false, prog: 0, del: {}, inc: {}, out: {}, res: {}, inp: {}, worker: 0, builder: 0, st: '' };
+/** Pola zajmowane przez budynek: od kotwicy w prawo i w górę. Stare budynki bez rozmiaru zajmują jedno pole. */
+export function tilesOf(b, x = b.x, y = b.y) {
+  const out = [];
+  for (let dy = 0; dy < (b.h || 1); dy++) for (let dx = 0; dx < (b.w || 1); dx++) out.push(idx(x + dx, y - dy));
+  return out;
+}
+/** Odległość między budynkami liczona od ich krawędzi (0 = stykają się lub nachodzą). */
+function gapOf(a, b) {
+  const dx = Math.max(0, b.x - (a.x + (a.w || 1) - 1), a.x - (b.x + (b.w || 1) - 1));
+  const dy = Math.max(0, (b.y - (b.h || 1) + 1) - a.y, (a.y - (a.h || 1) + 1) - b.y);
+  return Math.max(dx, dy);
+}
+function updateNeighbours(state) {
+  const built = state.buildings.filter(b => b.built);
+  for (const b of built) {
+    if (b.type === 'house') {
+      let cf = 0;
+      for (const o of built) {
+        if (o === b || gapOf(b, o) > NEAR) continue;
+        if (B[o.type].charm || B[o.type].cheer) cf++;
+        else if (NOISY.includes(o.type)) cf--;
+      }
+      b.cf = Math.max(-1, Math.min(2, cf));
+    } else if (SYNERGY[b.type]) b.syn = built.some(o => o.type === SYNERGY[b.type] && gapOf(b, o) <= NEAR);
+  }
+}
+function addBuilding(state, type, x, y, size = sizeOf(type)) {
+  const b = { id: state.nextId++, type, x, y, w: size[0], h: size[1], built: false, prog: 0, del: {}, inc: {}, out: {}, res: {}, inp: {}, worker: 0, builder: 0, st: '' };
   state.buildings.push(b);
-  state.bld[idx(x, y)] = b.id;
+  for (const i of tilesOf(b)) { state.bld[i] = b.id; state.tree[i] = 0; state.field[i] = 0; state.road[i] = 0; }
   state._bm.set(b.id, b);
   return b;
 }
@@ -511,15 +538,21 @@ export function canRoadTile(state, i) {
 }
 /** Ile desek kosztują nowe pola mostu na trasie. */
 export const bridgeCost = (state, tiles) => tiles.filter(i => state.terrain[i] === 1 && !state.road[i]).length * BRIDGE_COST;
-export function canPlace(state, type, x, y) {
-  if (!inMap(x, y)) return { ok: false, why: 'Poza mapą' };
-  const i = idx(x, y);
-  if (state.terrain[i] === 1) return { ok: false, why: 'Na wodzie nie da się budować' };
-  if (!state._reach[i]) return { ok: false, why: 'Osadnicy tu nie dojdą' };
-  if (state.bld[i]) return { ok: false, why: 'To miejsce jest zajęte' };
-  if (state.rock[i]) return { ok: false, why: 'Na skałach nie da się budować' };
-  if (state.ore[i] || state.gold[i]) return { ok: false, why: 'Na złożu nie da się budować' };
-  if (B[type]?.port && !nearWater(state, x, y)) return { ok: false, why: 'Przystań musi stać przy wodzie' };
+export function canPlace(state, type, x, y, size = sizeOf(type)) {
+  const [w, h] = size;
+  let water = false;
+  for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) {
+    const tx = x + dx, ty = y - dy;
+    if (!inMap(tx, ty)) return { ok: false, why: 'Poza mapą' };
+    const i = idx(tx, ty);
+    if (state.terrain[i] === 1) return { ok: false, why: w * h > 1 ? 'Budynek nie mieści się na lądzie' : 'Na wodzie nie da się budować' };
+    if (!state._reach[i]) return { ok: false, why: 'Osadnicy tu nie dojdą' };
+    if (state.bld[i]) return { ok: false, why: w * h > 1 ? 'Za mało wolnego miejsca' : 'To miejsce jest zajęte' };
+    if (state.rock[i]) return { ok: false, why: 'Na skałach nie da się budować' };
+    if (state.ore[i] || state.gold[i]) return { ok: false, why: 'Na złożu nie da się budować' };
+    water = water || nearWater(state, tx, ty);
+  }
+  if (B[type]?.port && !water) return { ok: false, why: 'Przystań musi stać przy wodzie' };
   if (type === 'castle' && state.buildings.some(b => b.type === 'castle')) return { ok: false, why: 'Zamek może być tylko jeden' };
   return { ok: true };
 }
@@ -555,7 +588,11 @@ export function planRoad(state, a, b) {
 /** Czy budynek da się przenieść na pole (x, y). */
 export function canMove(state, b, x, y) {
   if (!b || b.type === 'hq') return { ok: false, why: 'Magazynu głównego nie można przenieść' };
-  return canPlace(state, b.type === 'castle' ? 'house' : b.type, x, y);
+  const own = tilesOf(b);
+  for (const i of own) state.bld[i] = 0;   // własne pola nie przeszkadzają
+  const r = canPlace(state, b.type === 'castle' ? 'house' : b.type, x, y, [b.w || 1, b.h || 1]);
+  for (const i of own) state.bld[i] = b.id;
+  return r;
 }
 /** Przenosi budynek w nowe miejsce razem z zapasami i poziomem. Pracownik dojdzie sam. */
 export function moveBuilding(state, b, x, y) {
@@ -569,10 +606,9 @@ export function moveBuilding(state, b, x, y) {
   }
   b.builder = 0;
   releaseWorker(state, b);
-  const i = idx(x, y);
-  state.bld[idx(b.x, b.y)] = 0;
+  for (const i of tilesOf(b)) state.bld[i] = 0;
   b.x = x; b.y = y;
-  state.tree[i] = 0; state.field[i] = 0; state.road[i] = 0; state.bld[i] = b.id;
+  for (const i of tilesOf(b)) { state.tree[i] = 0; state.field[i] = 0; state.road[i] = 0; state.bld[i] = b.id; }
   return { ok: true };
 }
 // Statystyka produkcji: ile sztuk towaru wyszło z budynków w ostatnich około 5 minutach.
@@ -592,7 +628,7 @@ export function removeAt(state, x, y) {
   if (id) {
     const b = getB(state, id);
     if (b.type === 'hq') return null;
-    state.bld[i] = 0;
+    for (const j of tilesOf(b)) state.bld[j] = 0;
     state._bm.delete(id);
     state.buildings.splice(state.buildings.indexOf(b), 1);
     for (const s of state.settlers) if (s.bid === id) { s.bid = 0; s.task = null; s.inside = false; s.carry = null; s.path = []; s.wait = 0.5; }
@@ -933,6 +969,7 @@ function everySecond(state, ev) {
   }
   updateOrders(state, ev);
   updateTrips(state, ev);
+  updateNeighbours(state);
   if (state.stat && state.time - state.stat.t0 >= STAT_WIN) state.stat = { t0: state.time, cur: {}, prev: state.stat.cur };
   updateEvents(state, ev);
   scheduleRaids(state, ev);

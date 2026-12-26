@@ -1,6 +1,6 @@
 // Pętla gry, sterowanie dotykiem, interfejs i zapis.
 import * as sim from './sim.js';
-import { B, BUILD_ORDER, CATS, GOODS, GOOD_NAMES, upgCostOf, tradeCost, CASTLE_MAX, TECHS, KNOW_MAX } from './defs.js';
+import { B, BUILD_ORDER, CATS, GOODS, GOOD_NAMES, upgCostOf, tradeCost, CASTLE_MAX, TECHS, KNOW_MAX, sizeOf, SYNERGY } from './defs.js';
 import { render, drawBuilding, drawGood, T } from './render.js';
 
 const SAVE_KEY = 'osada.save.v1', SLOTS = 3;
@@ -156,7 +156,7 @@ function updateHint() {
   } else {
     const text = t === 'road' ? (ui.anchor < 0 ? 'Stuknij początek drogi' : 'Stuknij koniec drogi')
       : t === 'remove' ? 'Stuknij budynek lub drogę do usunięcia'
-      : ui.moving ? `Stuknij nowe miejsce: ${B[t].name}` : `Stuknij miejsce: ${B[t].name}`;
+      : ui.moving ? `Stuknij nowe miejsce: ${B[t].name}` : `Stuknij miejsce: ${B[t].name}${sizeOf(t)[0] * sizeOf(t)[1] > 1 ? ` (zajmuje ${sizeOf(t)[0]} × ${sizeOf(t)[1]} pola)` : ''}`;
     hint.replaceChildren(text, mk('Gotowe', () => setTool(null)));
   }
 }
@@ -219,7 +219,7 @@ function statusOf(b) {
       : 'Nowi osadnicy przybywają co pewien czas.';
     return [`Osadnicy: ${pop} z ${cap} miejsc. ${why}`, false];
   }
-  if (b.type === 'house') return [`Mieszka tu do ${b.lvl === 3 ? 10 : b.lvl === 2 ? 7 : 4} osadników`, false];
+  if (b.type === 'house') return [`Mieszka tu do ${(b.lvl === 3 ? 10 : b.lvl === 2 ? 7 : 4) + (b.cf || 0)} osadników. ${b.cf > 0 ? `Wygoda +${b.cf}: ozdoby lub karczma w pobliżu.` : b.cf < 0 ? 'Hałas −1: w pobliżu stoi głośny warsztat.' : 'Ozdoba lub karczma w pobliżu doda miejsc (do +2), a głośny warsztat je odbierze.'}`, false];
   if (d.port) { const left = Math.max(0, Math.ceil((b.trip || 0) - state.time)); return [b.trip ? `Łódź na wyprawie, wróci za ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : 'Łódź czeka przy pomoście', false]; }
   if (d.school) return [`Wiedza: ${Math.floor(state.know)} z ${KNOW_MAX}. Stuknij „Nauka”, żeby odkrywać wynalazki.`, false];
   if (d.guard) return ['Straż czuwa. Przepędza rabusiów w zasięgu.', false];
@@ -230,6 +230,8 @@ function statusOf(b) {
   if (b.st === 'full') return ['Pełno: czeka na odbiór towaru', false];
   if (b.st === 'noinput') return [`Czeka na: ${GOOD_NAMES[d.proc.in]}`, false];
   if (d.cheer && b.st === 'ok') return ['Goście piją piwo: osadnicy są zadowoleni', false];
+  if (b.syn) return [`Pracuje szybciej: ${B[SYNERGY[b.type]].name.toLowerCase()} stoi w sąsiedztwie`, false];
+  if (SYNERGY[b.type]) return [`Pracuje. Do 3 pól od budynku „${B[SYNERGY[b.type]].name}” pracowałby o 15% szybciej.`, false];
   return ['Pracuje', false];
 }
 function select(id) {
@@ -317,7 +319,8 @@ function tap(sx, sy) {
   } else if (t) {
     const r = ui.moving ? sim.canMove(state, sim.getB(state, ui.moving), x, y) : sim.canPlace(state, t, x, y);
     if (!r.ok) { sfx('error'); return toast(r.why); }
-    ui.ghost = { type: t, x, y };
+    const mvb = ui.moving && sim.getB(state, ui.moving);
+    ui.ghost = { type: t, x, y, size: mvb ? [mvb.w || 1, mvb.h || 1] : null };
     updateHint();
   } else {
     select(state.bld[i] || 0);
@@ -414,6 +417,9 @@ function showHelp() {
       <li><b>Przystań:</b> stoi przy wodzie. Za 10 żywności i 4 deski łódź płynie na wyprawę i po 2 minutach przywozi losowy ładunek: kamień, rudę, złoto, monety, narzędzia i inne.</li>
       <li><b>Mosty:</b> drogę można poprowadzić przez wodę. Każde pole mostu kosztuje 2 deski. Most otwiera dostęp do wysp i drugiego brzegu.</li>
       <li><b>Ozdoby:</b> studnia, klomb i pomnik dodają osadzie uroku. Im więcej uroku (do 8), tym częściej przybywają nowi osadnicy.</li>
+      <li><b>Rozmiary:</b> większe budynki (magazyn, zamek, tartak, skład, farma, targ, karczma i inne) zajmują 2 pola albo 2 × 2. Budynki postawione przed tą zmianą zostają na jednym polu.</li>
+      <li><b>Sąsiedztwo:</b> dom mieści więcej osadników, gdy do 3 pól od niego stoi ozdoba lub karczma (do +2), a mniej, gdy stoi tam głośny warsztat: tartak, kamieniołom, kopalnia, kuźnia, rzeźnia, mennica, koszary. Warsztat do 3 pól od swojego dostawcy (tartak przy drwalu, młyn przy farmie, piekarnia przy młynie, kuźnia przy kopalni itd.) pracuje o 15% szybciej.</li>
+      <li><b>Dymki nad budynkami:</b> przekreślona ikona to brak (osadnika albo surowca w zasięgu), pomarańczowa obwódka to czekanie na dostawę, zielona to pełny budynek czekający na odbiór. Stuknij cel u góry, żeby zobaczyć, czego do niego brakuje.</li>
       <li><b>Scenariusze:</b> w menu „Nowa gra” są cztery wyzwania z własnym celem: archipelag, długa zima, kupiecka fortuna i oblężenie.</li>
       <li><b>Przenoszenie:</b> stuknij budynek i „Przenieś”, potem nowe miejsce. Budynek zachowuje poziom i zapasy, a przenosiny nic nie kosztują.</li>
       <li><b>Zapisy gry:</b> w menu są trzy osobne osady, między którymi można się przełączać.</li>
@@ -522,6 +528,22 @@ function showResearch() {
   const n = state.buildings.filter(b => b.built && B[b.type].school).length;
   modal(el('h2', null, 'Nauka'), el('p', null, `Wiedza: ${Math.floor(state.know)} z ${KNOW_MAX}. ${n ? `Szkoły: ${n}, punkt co ${Math.round(15 / Math.min(3, n))} s.` : 'Bez szkoły wiedza nie rośnie.'}`), list);
 }
+function showGoalHint() {
+  const sc = !state.scenDone && sim.SCENARIOS[state.scen], g = sim.GOALS[state.goal];
+  const kids = [el('h2', null, sc ? sc.goal : g ? g.t : 'Wszystkie cele osiągnięte')];
+  if (sc) kids.push(el('p', null, sc.d));
+  else if (g) for (const t of g.b || []) {
+    const d = B[t], cat = CATS.find(c => c.types.includes(t)), [w, h] = sizeOf(t);
+    const cost = Object.entries(d.cost).map(([k, n]) => `${GOOD_NAMES[k]} ${Math.min(n, sim.stock(state, k))}/${n}`).join(', ');
+    const has = state.buildings.find(b => b.type === t);
+    kids.push(el('h3', null, d.name), el('p', null, d.desc),
+      el('p', null, has ? (has.built ? 'Już stoi.' : `W budowie: ${statusOf(has)[0]}.`) : `Zakładka „${cat ? cat.name : ''}”. Zajmuje ${w} × ${h} ${w * h > 1 ? 'pola' : 'pole'}. Masz na to: ${cost}.`));
+  }
+  if (!sc && g && !(g.b || []).length) kids.push(el('p', null, 'Ten cel zalicza się sam, gdy osada spełni warunek. Stan zapasów i osadników zobaczysz po stuknięciu paska u góry.'));
+  const c = el('div', 'col'); c.append(btn('Wszystkie cele', showGoals, 'ghost'), btn('Zamknij', closeModal));
+  kids.push(c); modal(...kids);
+}
+$('goal').onclick = showGoalHint;
 function showOrder() {
   const o = state.order;
   if (!o) return;

@@ -17,31 +17,31 @@ export const TECHS = {
 export const KNOW_MAX = 40;
 
 export const B = {
-  hq: { name: 'Magazyn główny', cost: {}, housing: 5, store: true, desc: 'Serce osady. Tu trafiają wszystkie towary.' },
+  hq: { size: [2, 2], name: 'Magazyn główny', cost: {}, housing: 5, store: true, desc: 'Serce osady. Tu trafiają wszystkie towary.' },
   woodcutter: { name: 'Chata drwala', short: 'Drwal', cost: { plank: 2 }, radius: 6, worker: true, desc: 'Ścina drzewa w okolicy i daje pnie.' },
   forester: { name: 'Leśniczówka', short: 'Leśniczy', cost: { plank: 2 }, radius: 5, worker: true, desc: 'Sadzi nowe drzewa.' },
-  sawmill: { name: 'Tartak', short: 'Tartak', cost: { plank: 3, stone: 2 }, worker: true, proc: { in: 'log', out: 'plank', time: 5, n: 1 }, desc: 'Przerabia pnie na deski.' },
+  sawmill: { size: [2, 1], name: 'Tartak', short: 'Tartak', cost: { plank: 3, stone: 2 }, worker: true, proc: { in: 'log', out: 'plank', time: 5, n: 1 }, desc: 'Przerabia pnie na deski.' },
   quarry: { name: 'Kamieniołom', short: 'Kamieniołom', cost: { plank: 3 }, radius: 6, worker: true, desc: 'Wydobywa kamień ze skał w okolicy.' },
-  farm: { name: 'Farma', short: 'Farma', cost: { plank: 4, stone: 2 }, radius: 2, worker: true, desc: 'Zakłada pola wokół siebie i zbiera zboże.' },
+  farm: { size: [2, 1], name: 'Farma', short: 'Farma', cost: { plank: 4, stone: 2 }, radius: 2, worker: true, desc: 'Zakłada pola wokół siebie i zbiera zboże.' },
   hunter: { name: 'Chata myśliwego', short: 'Myśliwy', cost: { plank: 3 }, radius: 5, worker: true, desc: 'Poluje w gęstym lesie. Daje żywność także zimą, ale potrzebuje dużo drzew w pobliżu.' },
-  port: { name: 'Przystań', short: 'Przystań', cost: { plank: 6, stone: 2 }, port: true, desc: 'Stąd wysyłasz łódź na wyprawy. Wraca po 2 minutach z ładunkiem. Musi stać przy wodzie.' },
+  port: { size: [2, 1], name: 'Przystań', short: 'Przystań', cost: { plank: 6, stone: 2 }, port: true, desc: 'Stąd wysyłasz łódź na wyprawy. Wraca po 2 minutach z ładunkiem. Musi stać przy wodzie.' },
   fisher: { name: 'Chata rybaka', short: 'Rybak', cost: { plank: 3 }, radius: 4, worker: true, desc: 'Łowi ryby z brzegu. Najprostsze źródło żywności.' },
   mill: { name: 'Młyn', short: 'Młyn', cost: { plank: 4, stone: 3 }, worker: true, proc: { in: 'grain', out: 'flour', time: 6, n: 1 }, desc: 'Miele zboże na mąkę.' },
   bakery: { name: 'Piekarnia', short: 'Piekarnia', cost: { plank: 3, stone: 4 }, worker: true, proc: { in: 'flour', out: 'food', time: 6, n: 2 }, desc: 'Piecze chleb: z jednej mąki dwie porcje żywności.' },
   mine: { name: 'Kopalnia rudy', short: 'Kopalnia', cost: { plank: 4, stone: 3 }, radius: 6, worker: true, digs: 'ore', desc: 'Wydobywa rudę ze złóż w okolicy.' },
   smithy: { name: 'Kuźnia', short: 'Kuźnia', cost: { plank: 3, stone: 5 }, worker: true, proc: { in: 'ore', out: 'tool', time: 14, n: 1 }, desc: 'Wykuwa z rudy narzędzia do ulepszania budynków.' },
-  store: { name: 'Skład', short: 'Skład', cost: { plank: 6, stone: 4 }, store: true, desc: 'Dodatkowy magazyn. Tragarze noszą towary do najbliższego.' },
-  ranch: { name: 'Hodowla świń', short: 'Hodowla', cost: { plank: 4, stone: 2 }, worker: true, proc: { in: 'grain', out: 'pig', time: 12, n: 1 }, desc: 'Karmi świnie zbożem.' },
+  store: { size: [2, 1], name: 'Skład', short: 'Skład', cost: { plank: 6, stone: 4 }, store: true, desc: 'Dodatkowy magazyn. Tragarze noszą towary do najbliższego.' },
+  ranch: { size: [2, 1], name: 'Hodowla świń', short: 'Hodowla', cost: { plank: 4, stone: 2 }, worker: true, proc: { in: 'grain', out: 'pig', time: 12, n: 1 }, desc: 'Karmi świnie zbożem.' },
   butcher: { name: 'Rzeźnia', short: 'Rzeźnia', cost: { plank: 3, stone: 3 }, worker: true, proc: { in: 'pig', out: 'food', time: 6, n: 3 }, desc: 'Z jednej świni robi trzy porcje żywności.' },
-  brewery: { name: 'Browar', short: 'Browar', cost: { plank: 4, stone: 4 }, worker: true, proc: { in: 'grain', out: 'beer', time: 10, n: 1 }, desc: 'Warzy piwo ze zboża.' },
-  tavern: { name: 'Karczma', short: 'Karczma', cost: { plank: 6, stone: 4 }, worker: true, cheer: true, proc: { in: 'beer', out: null, time: 40, n: 0 }, desc: 'Dopóki ma piwo, osadnicy chodzą o 20% szybciej, a nowi przybywają częściej.' },
+  brewery: { size: [2, 1], name: 'Browar', short: 'Browar', cost: { plank: 4, stone: 4 }, worker: true, proc: { in: 'grain', out: 'beer', time: 10, n: 1 }, desc: 'Warzy piwo ze zboża.' },
+  tavern: { size: [2, 1], name: 'Karczma', short: 'Karczma', cost: { plank: 6, stone: 4 }, worker: true, cheer: true, proc: { in: 'beer', out: null, time: 40, n: 0 }, desc: 'Dopóki ma piwo, osadnicy chodzą o 20% szybciej, a nowi przybywają częściej.' },
   goldmine: { name: 'Kopalnia złota', short: 'Złoto', cost: { plank: 5, stone: 4, tool: 2 }, radius: 6, worker: true, digs: 'gold', desc: 'Wydobywa złoto ze złóż w okolicy.' },
-  mint: { name: 'Mennica', short: 'Mennica', cost: { plank: 4, stone: 6, tool: 2 }, worker: true, proc: { in: 'gold', out: 'coin', time: 12, n: 1 }, desc: 'Bije monety ze złota. Za monety kupisz na targu wszystko.' },
-  market: { name: 'Targ', short: 'Targ', cost: { plank: 5, stone: 3 }, desc: 'Kupcy wymieniają towary: 4 sztuki za 1, narzędzie za 10. Za monetę dostaniesz 1 towar, za 3 monety narzędzie.' },
-  castle: { name: 'Zamek', short: 'Zamek', cost: { plank: 15, stone: 25 }, housing: 4, desc: 'Wielka budowla osady. Rozbudowuj ją etapami aż do czwartego.' },
-  school: { name: 'Szkoła', short: 'Szkoła', cost: { plank: 6, stone: 4, tool: 2 }, school: true, desc: 'Gromadzi wiedzę, za którą odkrywasz wynalazki. Do trzech szkół przyspiesza naukę.' },
+  mint: { size: [2, 1], name: 'Mennica', short: 'Mennica', cost: { plank: 4, stone: 6, tool: 2 }, worker: true, proc: { in: 'gold', out: 'coin', time: 12, n: 1 }, desc: 'Bije monety ze złota. Za monety kupisz na targu wszystko.' },
+  market: { size: [2, 1], name: 'Targ', short: 'Targ', cost: { plank: 5, stone: 3 }, desc: 'Kupcy wymieniają towary: 4 sztuki za 1, narzędzie za 10. Za monetę dostaniesz 1 towar, za 3 monety narzędzie.' },
+  castle: { size: [2, 2], name: 'Zamek', short: 'Zamek', cost: { plank: 15, stone: 25 }, housing: 4, desc: 'Wielka budowla osady. Rozbudowuj ją etapami aż do czwartego.' },
+  school: { size: [2, 1], name: 'Szkoła', short: 'Szkoła', cost: { plank: 6, stone: 4, tool: 2 }, school: true, desc: 'Gromadzi wiedzę, za którą odkrywasz wynalazki. Do trzech szkół przyspiesza naukę.' },
   tower: { name: 'Wieża strażnicza', short: 'Wieża', cost: { plank: 4, stone: 5 }, radius: 5, guard: 1, desc: 'Strażnik przepędza rabusiów, którzy wejdą w zasięg. Postaw ją przy magazynie lub składzie.' },
-  barracks: { name: 'Koszary', short: 'Koszary', cost: { plank: 6, stone: 6, tool: 3 }, radius: 9, guard: 1.6, desc: 'Zbrojni bronią dużego obszaru i przepędzają rabusiów szybciej niż wieża.' },
+  barracks: { size: [2, 1], name: 'Koszary', short: 'Koszary', cost: { plank: 6, stone: 6, tool: 3 }, radius: 9, guard: 1.6, desc: 'Zbrojni bronią dużego obszaru i przepędzają rabusiów szybciej niż wieża.' },
   well: { name: 'Studnia', short: 'Studnia', cost: { stone: 3 }, charm: 1, desc: 'Ozdoba. Dodaje 1 punkt uroku osady.' },
   garden: { name: 'Klomb', short: 'Klomb', cost: { plank: 1 }, charm: 1, desc: 'Ozdoba. Dodaje 1 punkt uroku osady.' },
   statue: { name: 'Pomnik', short: 'Pomnik', cost: { stone: 6, coin: 2 }, charm: 3, desc: 'Ozdoba za kamień i monety. Dodaje 3 punkty uroku osady.' },
@@ -77,3 +77,10 @@ export const tradeCost = (get, give) => (give === 'coin' ? (get === 'tool' ? 3 :
 
 export const TRIP_COST = { food: 10, plank: 4 };
 export const TRIP_TIME = 120;
+
+/** Ile pól zajmuje budynek: [szerokość, wysokość]. Kotwica to lewe dolne pole (tam wchodzą osadnicy). */
+export const sizeOf = (type) => B[type]?.size || [1, 1];
+// Sąsiedztwo: hałaśliwe warsztaty psują wygodę domów, a warsztat obok swojego dostawcy pracuje szybciej.
+export const NOISY = ['smithy', 'mine', 'goldmine', 'sawmill', 'quarry', 'butcher', 'barracks', 'mint'];
+export const SYNERGY = { sawmill: 'woodcutter', mill: 'farm', bakery: 'mill', smithy: 'mine', butcher: 'ranch', mint: 'goldmine', tavern: 'brewery', brewery: 'farm', ranch: 'farm' };
+export const NEAR = 3;
