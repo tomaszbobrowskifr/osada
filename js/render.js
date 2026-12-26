@@ -266,6 +266,20 @@ export function drawBuilding(ctx, type, cx, by, u, t = 0, lvl = 1) {
       ctx.fillStyle = '#3b2a16'; ctx.beginPath(); ctx.moveTo(-3.5, 0); ctx.lineTo(-3.5, -6); ctx.arc(0, -6, 3.5, 3.1416, 0); ctx.lineTo(3.5, 0); ctx.fill();
       break;
     }
+    case 'tower':
+      ctx.strokeStyle = OUT; ctx.lineWidth = 1;
+      poly(ctx, [-6, 0, -5, -20, 5, -20, 6, 0], '#b9b0a0', OUT);
+      ctx.fillStyle = '#5a3a1c'; ctx.fillRect(-2, -6, 4, 6); ctx.fillRect(-1, -15, 2, 4);
+      ctx.fillStyle = '#d6cfc2'; ctx.fillRect(-8, -24, 16, 5); ctx.strokeRect(-8, -24, 16, 5);
+      for (const x of [-8, -2.5, 3]) { ctx.fillRect(x, -27.5, 5, 3.5); ctx.strokeRect(x, -27.5, 5, 3.5); }
+      ctx.beginPath(); ctx.moveTo(0, -27); ctx.lineTo(0, -36); ctx.stroke(); poly(ctx, [0, -36, 7, -34, 0, -32], '#b5483a', OUT);
+      break;
+    case 'barracks':
+      box(ctx, 26, 12, '#b9b0a0', 8, '#6e3b3b', 2);
+      door(ctx, 0, 6, 8);
+      for (const x of [-9, 9]) { poly(ctx, [x - 3, -9, x + 3, -9, x + 3, -5, x, -2, x - 3, -5], '#b5483a', OUT); }
+      ctx.strokeStyle = OUT; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(13, 0); ctx.lineTo(13, -24); ctx.stroke(); poly(ctx, [13, -24, 20, -22, 13, -20], '#b5483a', OUT);
+      break;
     case 'well':
       ctx.fillStyle = '#9aa0a6'; ctx.strokeStyle = OUT; ctx.lineWidth = 1; ctx.fillRect(-7, -7, 14, 7); ctx.strokeRect(-7, -7, 14, 7);
       ell(ctx, 0, -7, 7, 2.6, '#3b6f96'); ctx.stroke();
@@ -349,6 +363,22 @@ function drawRock(ctx, x, y, amt) {
   ctx.restore();
 }
 const TUNIC = { woodcutter: '#4f7a3a', forester: '#2f6b45', sawmill: '#8a5a2b', quarry: '#7d848a', farm: '#c9a227', hunter: '#5d6b2f', fisher: '#3f78a8', mill: '#e8dcc0', bakery: '#f4efe2', mine: '#5b4a44', smithy: '#3b3b3b', ranch: '#e58a96', butcher: '#8f2f2f', brewery: '#a9723a', tavern: '#7a4a2b', goldmine: '#c9931a', mint: '#5c6f5a' };
+function drawRaider(ctx, state, r, t) {
+  const px = r.x * T, py = r.y * T + 4, bob = Math.abs(Math.sin(t * 10 + r.id)) * 1.5, l = Math.sin(t * 12 + r.id) * 1.8;
+  if (state.time - r.hitT < 0.15) {   // strzał z wieży
+    const g = getB(state, r.by);
+    if (g) { ctx.strokeStyle = 'rgba(255,240,180,.9)'; ctx.lineWidth = 1.2; ctx.setLineDash([4, 5]); ctx.lineDashOffset = -t * 60; ctx.beginPath(); ctx.moveTo(g.x * T + T / 2, g.y * T + 4); ctx.lineTo(px, py - 8); ctx.stroke(); ctx.setLineDash([]); }
+  }
+  ell(ctx, px, py, 4, 1.6, 'rgba(0,0,0,.25)');
+  ctx.strokeStyle = OUT; ctx.lineWidth = 1.4; ctx.beginPath();
+  ctx.moveTo(px - 1.2, py - 3); ctx.lineTo(px - 1.2 + l, py); ctx.moveTo(px + 1.2, py - 3); ctx.lineTo(px + 1.2 - l, py); ctx.stroke();
+  ctx.fillStyle = '#4a2a2a'; ctx.lineWidth = 0.8;
+  ctx.beginPath(); ctx.roundRect(px - 3, py - 9 - bob, 6, 7, 1.5); ctx.fill(); ctx.stroke();
+  ell(ctx, px, py - 11.5 - bob, 2.8, 2.8, '#f0c9a0'); ctx.stroke();
+  ctx.fillStyle = '#7a1f1f'; ctx.beginPath(); ctx.arc(px, py - 12 - bob, 3.1, 3.1416, 0); ctx.fill(); ctx.stroke();
+  if (r.st === 'out') { ell(ctx, px - r.face * 4, py - 8 - bob, 3, 3.4, '#c9a66b'); ctx.stroke(); }
+  ctx.fillStyle = '#2b1a1a'; ctx.fillRect(px - 4, py - 18 - bob, 8, 1.8); ctx.fillStyle = '#e5484d'; ctx.fillRect(px - 4, py - 18 - bob, 8 * Math.max(0, r.hp / 5), 1.8);
+}
 function drawSettler(ctx, state, s, t) {
   const px = s.x * T, py = s.y * T + 4;
   const moving = s.path && s.path.length > 0;
@@ -505,6 +535,7 @@ export function render(ctx, state, cam, vw, vh, ui, now) {
     }
     const list = rows.get(y);
     if (list) for (const s of list) drawSettler(ctx, state, s, t);
+    for (const r of state.raiders) if (Math.floor(r.y) === y && r.wait <= 0) drawRaider(ctx, state, r, t);
   }
   if (ui.ghost) {
     const g = ui.ghost, cx = g.x * T + T / 2, cy = g.y * T + T / 2, r = B[g.type].radius;

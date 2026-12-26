@@ -168,6 +168,9 @@ function handleEvents(ev) {
     else if (e.k === 'order') toast('Kupcy mają nowe zlecenie.', 3000);
     else if (e.k === 'event') { sfx('season'); toast(`Wydarzenie: ${sim.EVENTS[e.id].t}. Stuknij niebieską plakietkę pod celem.`, 4500); }
     else if (e.k === 'luck') { sfx('coin'); toast({ harvest: 'Urodzaj! Zboże na polach podrosło.', find: 'Osadnicy znaleźli 3 bryłki złota.', driftwood: 'Woda wyrzuciła na brzeg 8 pni.' }[e.id], 4000); }
+    else if (e.k === 'raidSoon') { sfx('error'); toast('Zwiadowcy widzieli rabusiów! Napad za niecałą minutę.', 5000); }
+    else if (e.k === 'raid') { sfx('error'); toast(`Rabusie nadchodzą (${e.n})! Idą do magazynu.`, 5000); }
+    else if (e.k === 'raidEnd') { sfx(e.stolen > 0 ? 'error' : 'goal'); toast(e.stolen > 0 ? `Rabusie ukradli ${e.stolen} towarów${e.beaten ? `, ${e.beaten} przepędzono` : ''}. Postaw wieżę przy magazynie.` : 'Napad odparty! Nic nie zginęło.', 5000); }
     else if (e.k === 'trip') { sfx('coin'); toast(`Łódź wróciła z wyprawy: ${e.n} × ${GOOD_NAMES[e.g]}.`, 4000); }
     else if (e.k === 'orderGone') toast('Zlecenie kupców wygasło.');
     if (e.k === 'built') toast(`Gotowe: ${B[e.type].name}`);
@@ -202,6 +205,7 @@ function statusOf(b) {
   }
   if (b.type === 'house') return [`Mieszka tu do ${b.lvl === 2 ? 7 : 4} osadników`, false];
   if (d.port) { const left = Math.max(0, Math.ceil((b.trip || 0) - state.time)); return [b.trip ? `Łódź na wyprawie, wróci za ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : 'Łódź czeka przy pomoście', false]; }
+  if (d.guard) return ['Straż czuwa. Przepędza rabusiów w zasięgu.', false];
   if (d.charm) return [`Ozdoba: +${d.charm} do uroku osady`, false];
   if (b.paused) return ['Praca wstrzymana', false];
   if (!b.worker) return ['Czeka na wolnego osadnika', true];
@@ -391,6 +395,7 @@ function showHelp() {
       <li><b>Przystań:</b> stoi przy wodzie. Za 10 żywności i 4 deski łódź płynie na wyprawę i po 2 minutach przywozi losowy ładunek: kamień, rudę, złoto, monety, narzędzia i inne.</li>
       <li><b>Mosty:</b> drogę można poprowadzić przez wodę. Każde pole mostu kosztuje 2 deski. Most otwiera dostęp do wysp i drugiego brzegu.</li>
       <li><b>Ozdoby:</b> studnia, klomb i pomnik dodają osadzie uroku. Im więcej uroku (do 8), tym częściej przybywają nowi osadnicy.</li>
+      <li><b>Rabusie:</b> gdy osada ma 12 osadników, co kilka minut przychodzą rabusie. Nikogo nie krzywdzą i niczego nie niszczą: biorą po kilka towarów z magazynu i uciekają. Wieża strażnicza i koszary przepędzają tych, którzy wejdą w zasięg, a odebrany łup wraca. Rabusiów można wyłączyć w menu.</li>
       <li><b>Wydarzenia:</b> co kilka minut coś się dzieje: wędrowcy proszą o gościnę, kowal oferuje narzędzia albo po prostu dopisuje szczęście. Propozycje widać na niebieskiej plakietce pod celem; można odmówić.</li>
       <li><b>Zlecenia kupców:</b> gdy stoi targ, kupcy co jakiś czas proszą o partię towaru i płacą monetami. Zlecenie widać pod celem.</li>
       <li><b>Pory roku:</b> zmieniają się co 2,5 minuty. Zimą pola nie rosną, a ryby biorą gorzej, więc zrób zapas żywności.</li>
@@ -416,6 +421,7 @@ function showMenu() {
   c.append(
     btn('Cele', showGoals),
     btn('Jak grać', showHelp),
+    btn(`Rabusie: ${state.peace ? 'wyłączeni' : 'włączeni'}`, () => { sim.setPeace(state, !state.peace); save(); showMenu(); }),
     btn(`Dźwięk: ${soundOn ? 'włączony' : 'wyłączony'}`, () => { soundOn = !soundOn; localStorage.setItem('osada.sound', soundOn ? '1' : '0'); unlockSound(); showMenu(); }),
     btn('Eksportuj zapis do pliku', exportSave),
     btn('Wczytaj zapis z pliku', () => $('file').click()),
@@ -524,6 +530,7 @@ function drawMini() {
 function paintMini() {
   if (!miniImg) return;
   mctx.putImageData(miniImg, 0, 0);
+  mctx.fillStyle = '#ff2d2d'; for (const r of state.raiders) if (r.wait <= 0) mctx.fillRect(Math.floor(r.x) - 1, Math.floor(r.y) - 1, 3, 3);
   const x0 = (cam.x - vw / 2 / cam.z) / T, y0 = (cam.y - vh / 2 / cam.z) / T;
   mctx.strokeStyle = '#fff'; mctx.lineWidth = 1;
   mctx.strokeRect(Math.round(x0) + 0.5, Math.round(y0) + 0.5, Math.round(vw / cam.z / T), Math.round(vh / cam.z / T));

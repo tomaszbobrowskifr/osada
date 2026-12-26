@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { setPaused, startUpgrade, stock, trade, canTrade, MAP_SIZES, seasonOf, canFillOrder, fillOrder, planRoad, EVENTS, canAcceptEvent, resolveEvent, canSendTrip, sendTrip, bridgeCost, charmOf, newGame, tick, place, canPlace, GOALS, placeRoad, removeAt, serialize, deserialize, hqOf, housingOf, idx, W, H, findPath } from '../js/sim.js';
+import { setPaused, startUpgrade, stock, trade, canTrade, MAP_SIZES, seasonOf, canFillOrder, fillOrder, planRoad, startRaid, setPeace, EVENTS, canAcceptEvent, resolveEvent, canSendTrip, sendTrip, bridgeCost, charmOf, newGame, tick, place, canPlace, GOALS, placeRoad, removeAt, serialize, deserialize, hqOf, housingOf, idx, W, H, findPath } from '../js/sim.js';
 
 const DT = 1 / 30;
 const run = (s, seconds, ev = []) => { for (let i = 0; i < seconds * 30; i++) tick(s, DT, ev); return ev; };
@@ -451,4 +451,33 @@ test('wydarzenia: pojawiają się, dają się przyjąć lub odrzucić i wygasaj�
   }
   assert.ok(seen.size >= 3 && luck.size >= 1, `wydarzenia: ${[...seen]}, szczęście: ${[...luck]}`);
   deserialize(serialize(s));
+});
+
+test('rabusie: kradną z magazynu, wieże ich przepędzają, tryb pokojowy ich wyłącza', () => {
+  const sum = (s) => ['plank', 'stone', 'food'].reduce((a, g) => a + stock(s, g), 0);
+  const raid = (towers) => {
+    const { s, cx, cy, put } = setup(41);
+    const hq = hqOf(s); Object.assign(hq.out, { plank: 200, stone: 200, food: 900 });
+    if (towers) { put('tower', cx - 2, cy - 2); put('tower', cx + 2, cy + 2); put('tower', cx + 2, cy - 2); put('tower', cx - 2, cy + 2); run(s, 200); }
+    s.peace = true;   // bez przypadkowych napadów w tle
+    assert.ok(startRaid(s) >= 2);
+    const back = deserialize(serialize(s)); assert.equal(back.raiders.length, s.raiders.length);
+    const ev = run(s, 240), end = ev.find(e => e.k === 'raidEnd');
+    assert.ok(end, 'napad się skończył'); assert.equal(s.raiders.length, 0);
+    assert.ok(s.settlers.length >= 5 && s.buildings.length >= 1);
+    return end;
+  };
+  const open = raid(false), guarded = raid(true);
+  assert.ok(open.stolen >= 4, 'bez obrony coś ginie');
+  assert.ok(guarded.beaten >= 1 && guarded.stolen < open.stolen, `z wieżami: ${JSON.stringify(guarded)}`);
+  const sched = (peace) => {
+    const { s } = setup(42);
+    hqOf(s).out.food = 5000;
+    while (s.settlers.length < 12) s.settlers.push({ ...s.settlers[0], id: s.nextId++, path: [], task: null });
+    if (peace) setPeace(s, true);
+    return run(s, 700);
+  };
+  const ev = sched(false);
+  assert.ok(ev.some(e => e.k === 'raidSoon') && ev.some(e => e.k === 'raid'));
+  assert.ok(!sched(true).some(e => e.k === 'raid' || e.k === 'raidSoon'));
 });

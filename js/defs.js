@@ -28,6 +28,8 @@ export const B = {
   mint: { name: 'Mennica', short: 'Mennica', cost: { plank: 4, stone: 6, tool: 2 }, worker: true, proc: { in: 'gold', out: 'coin', time: 12, n: 1 }, desc: 'Bije monety ze złota. Za monety kupisz na targu wszystko.' },
   market: { name: 'Targ', short: 'Targ', cost: { plank: 5, stone: 3 }, desc: 'Kupcy wymieniają towary: 4 sztuki za 1, narzędzie za 10. Za monetę dostaniesz 1 towar, za 3 monety narzędzie.' },
   castle: { name: 'Zamek', short: 'Zamek', cost: { plank: 15, stone: 25 }, housing: 4, desc: 'Wielka budowla osady. Rozbudowuj ją etapami aż do czwartego.' },
+  tower: { name: 'Wieża strażnicza', short: 'Wieża', cost: { plank: 4, stone: 5 }, radius: 5, guard: 1, desc: 'Strażnik przepędza rabusiów, którzy wejdą w zasięg. Postaw ją przy magazynie lub składzie.' },
+  barracks: { name: 'Koszary', short: 'Koszary', cost: { plank: 6, stone: 6, tool: 3 }, radius: 9, guard: 1.6, desc: 'Zbrojni bronią dużego obszaru i przepędzają rabusiów szybciej niż wieża.' },
   well: { name: 'Studnia', short: 'Studnia', cost: { stone: 3 }, charm: 1, desc: 'Ozdoba. Dodaje 1 punkt uroku osady.' },
   garden: { name: 'Klomb', short: 'Klomb', cost: { plank: 1 }, charm: 1, desc: 'Ozdoba. Dodaje 1 punkt uroku osady.' },
   statue: { name: 'Pomnik', short: 'Pomnik', cost: { stone: 6, coin: 2 }, charm: 3, desc: 'Ozdoba za kamień i monety. Dodaje 3 punkty uroku osady.' },
@@ -36,12 +38,12 @@ export const B = {
 
 export const BUILD_ORDER = ['woodcutter', 'sawmill', 'quarry', 'forester', 'house', 'store',
   'fisher', 'farm', 'mill', 'bakery', 'ranch', 'butcher', 'brewery', 'tavern',
-  'mine', 'smithy', 'goldmine', 'mint', 'market', 'castle', 'well', 'garden', 'statue', 'hunter', 'port'];
+  'mine', 'smithy', 'goldmine', 'mint', 'market', 'castle', 'well', 'garden', 'statue', 'hunter', 'port', 'tower', 'barracks'];
 export const CATS = [
   { name: 'Podstawy', types: ['woodcutter', 'sawmill', 'quarry', 'forester', 'house', 'store'] },
   { name: 'Żywność', types: ['fisher', 'hunter', 'farm', 'mill', 'bakery', 'ranch', 'butcher', 'brewery', 'tavern'] },
-  { name: 'Rzemiosło', types: ['mine', 'smithy', 'goldmine', 'mint', 'market', 'port', 'castle'] },
-  { name: 'Ozdoby', types: ['well', 'garden', 'statue'] },
+  { name: 'Rzemiosło', types: ['mine', 'smithy', 'goldmine', 'mint', 'market', 'port'] },
+  { name: 'Gród', types: ['tower', 'barracks', 'castle', 'well', 'garden', 'statue'] },
 ];
 
 // Kolejne etapy rozbudowy zamku (z etapu 1 na 2, z 2 na 3, z 3 na 4).

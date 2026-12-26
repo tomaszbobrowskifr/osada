@@ -1,5 +1,5 @@
 // Symulacja osady: czysta logika, bez rysowania. Stan to zwykłe dane (JSON).
-import { B, upgCostOf, tradeCost, TRIP_COST, TRIP_TIME } from './defs.js';
+import { B, upgCostOf, tradeCost, TRIP_COST, TRIP_TIME, GOODS } from './defs.js';
 
 // Rozmiar mapy zależy od gry: ustawia go newGame albo deserialize.
 export let W = 48, H = 48, N = W * H;
@@ -36,6 +36,7 @@ export const GOALS = [
   { t: 'Osiągnij 12 osadników', f: s => s.settlers.length >= 12 },
   { t: 'Zgromadź 20 desek i 20 kamieni', e: 1, f: s => stock(s, 'plank') >= 20 && stock(s, 'stone') >= 20 },
   { t: 'Osiągnij 25 osadników', f: s => s.settlers.length >= 25 },
+  { t: 'Postaw wieżę strażniczą', f: s => has(s, 'tower') },
   { t: 'Postaw kopalnię rudy przy złożu', f: s => has(s, 'mine') },
   { t: 'Postaw kuźnię', f: s => has(s, 'smithy') },
   { t: 'Ulepsz dowolny budynek', f: s => s.buildings.some(b => b.lvl === 2 && b.type !== 'castle') },
@@ -135,6 +136,88 @@ export function sendTrip(state, b) {
   b.trip = state.time + TRIP_TIME;
   return true;
 }
+// ---------- rabusie ----------
+// Napad nikogo nie krzywdzi i niczego nie niszczy: rabusie idą do najbliższego magazynu, biorą po kilka
+// towarów i uciekają. Wieże i koszary przepędzają ich, a odebrany łup wraca do magazynu głównego.
+const RAID_MIN_POP = 12, RAIDER_HP = 5, RAIDER_SPEED = 1.5, RAIDER_LOOT = 4;
+export function setPeace(state, on) { state.peace = !!on; if (on) { state.raiders = []; state.raidOn = false; state.raidAt = null; state.raidWarned = false; } }
+function moveAlong(e, sp, dt) {
+  let remain = sp * dt;
+  while (remain > 0 && e.path.length) {
+    const t = e.path[0], tx = (t % W) + 0.5, ty = ((t / W) | 0) + 0.5, dx = tx - e.x, dy = ty - e.y, d = Math.hypot(dx, dy);
+    if (Math.abs(dx) > 0.01) e.face = dx > 0 ? 1 : -1;
+    if (d <= remain) { e.x = tx; e.y = ty; remain -= d; e.path.shift(); } else { e.x += (dx / d) * remain; e.y += (dy / d) * remain; remain = 0; }
+  }
+  return e.path.length === 0;
+}
+/** Zaczyna napad: rabusie pojawiają się daleko od magazynów. Zwraca ich liczbę. */
+export function startRaid(state, ev = []) {
+  const stores = state.buildings.filter(b => b.built && isStore(b));
+  let home = -1, best = -1;
+  for (let k = 0; k < 60; k++) {
+    const i = Math.floor(rnd(state) * N);
+    if (!state._reach[i] || state.terrain[i] !== 0 || state.bld[i]) continue;
+    const d = Math.min(...stores.map(b => Math.hypot(b.x - (i % W), b.y - ((i / W) | 0))));
+    if (d > best) { best = d; home = i; }
+  }
+  if (home < 0) return 0;
+  const n = Math.min(6, 2 + Math.floor(state.settlers.length / 15));
+  let made = 0;
+  for (let k = 0; k < n; k++) {
+    let tb = null, path = null;
+    for (const b of stores) { const p = findPath(state, home, idx(b.x, b.y)); if (p && (!path || p.length < path.length)) { path = p; tb = b; } }
+    if (!path) break;
+    state.raiders.push({ id: state.nextId++, x: (home % W) + 0.5, y: ((home / W) | 0) + 0.5, path, hp: RAIDER_HP, st: 'in', loot: {}, home, tb: tb.id, face: 1, wait: k * 0.8, hitT: -9, by: 0 });
+    made++;
+  }
+  if (made) { state.raidOn = true; state.raidStolen = 0; state.raidBeaten = 0; ev.push({ k: 'raid', n: made }); }
+  return made;
+}
+function updateRaiders(state, dt, ev) {
+  if (!state.raiders.length) return;
+  const guards = state.buildings.filter(b => b.built && B[b.type].guard);
+  for (const r of state.raiders) {
+    if (r.wait > 0) { r.wait -= dt; continue; }
+    for (const g of guards) {
+      if (Math.hypot(g.x + 0.5 - r.x, g.y + 0.5 - r.y) > B[g.type].radius + 0.5) continue;
+      r.hp -= B[g.type].guard * dt; r.hitT = state.time; r.by = g.id;
+    }
+    if (r.hp <= 0) {   // przepędzony: łup wraca do magazynu
+      const hq = hqOf(state);
+      for (const g in r.loot) { hq.out[g] = (hq.out[g] || 0) + r.loot[g]; state.raidStolen -= r.loot[g]; }
+      r.gone = true; state.raidBeaten++;
+      continue;
+    }
+    if (!moveAlong(r, RAIDER_SPEED, dt)) continue;
+    if (r.st === 'out') { r.gone = true; continue; }
+    const b = getB(state, r.tb);
+    if (b && isStore(b)) {
+      for (let k = 0; k < RAIDER_LOOT; k++) {
+        let pick = null, most = 0;
+        for (const g of GOODS) { const have = (b.out[g] || 0) - (b.res[g] || 0); if (have > most) { most = have; pick = g; } }
+        if (!pick) break;
+        b.out[pick]--; r.loot[pick] = (r.loot[pick] || 0) + 1; state.raidStolen++;
+      }
+    }
+    r.st = 'out';
+    r.path = findPath(state, tileOf(r), r.home) || [];
+    if (!r.path.length) r.gone = true;
+  }
+  state.raiders = state.raiders.filter(r => !r.gone);
+  if (!state.raiders.length && state.raidOn) {
+    state.raidOn = false; state.raidAt = state.time + 420 + Math.floor(rnd(state) * 240); state.raidWarned = false;
+    state.raids = (state.raids || 0) + 1;
+    ev.push({ k: 'raidEnd', stolen: state.raidStolen, beaten: state.raidBeaten });
+  }
+}
+function scheduleRaids(state, ev) {
+  if (state.peace || state.raidOn) return;
+  if (state.raidAt == null) state.raidAt = state.time + 480;
+  if (state.settlers.length < RAID_MIN_POP) { state.raidAt = Math.max(state.raidAt, state.time + 120); return; }
+  if (!state.raidWarned && state.time >= state.raidAt - 45) { state.raidWarned = true; ev.push({ k: 'raidSoon' }); }
+  if (state.time >= state.raidAt && !startRaid(state, ev)) state.raidAt = state.time + 120;
+}
+
 // Wydarzenia: co kilka minut coś się dzieje. Część wymaga decyzji gracza, część to łut szczęścia.
 export const EVENTS = {
   wanderers: { t: 'Wędrowcy', d: 'Dwoje wędrowców prosi o gościnę i chce zostać w osadzie na stałe.', yes: 'Ugość ich', cost: { food: 8 }, ok: s => s.settlers.length + 2 <= housingOf(s) },
@@ -276,7 +359,7 @@ export function newGame(seed = (Math.random() * 2 ** 31) | 0, size = 48) {
   const s = {
     v: 1, gv: GOALS_V, w: size, h: size, seed, rng: seed | 0, time: 0, nextId: 1,
     terrain: mk(N), tree: mk(N), rock: mk(N), ore: mk(N), gold: mk(N), road: mk(N), field: mk(N), bld: mk(N),
-    buildings: [], settlers: [], eat: 0, grow: 0, hungry: false, goal: 0, done: {}, sec: 0, asg: 0,
+    buildings: [], settlers: [], eat: 0, grow: 0, hungry: false, goal: 0, done: {}, raiders: [], sec: 0, asg: 0,
   };
   genMap(s);
   const cx = W >> 1, cy = H >> 1;
@@ -309,6 +392,7 @@ export function deserialize(str) {
     GOALS.forEach((g, i) => { if (g.c ? g.f(s) : i <= last) s.done[g.t] = 1; });
   }
   s.gv = GOALS_V;
+  s.raiders = s.raiders || [];
   s.goal = nextGoal(s);
   // zapisy sprzed wprowadzenia rudy i złota dostają złoża na wolnej trawie
   const hadOre = Array.isArray(s.ore), hadGold = Array.isArray(s.gold);
@@ -787,6 +871,7 @@ function everySecond(state, ev) {
   updateOrders(state, ev);
   updateTrips(state, ev);
   updateEvents(state, ev);
+  scheduleRaids(state, ev);
   // las sam się powoli rozrasta (zimą nie)
   for (let k = 0; k < (se === 3 ? 0 : 12); k++) {
     const x = 1 + Math.floor(rnd(state) * (W - 2)), y = 1 + Math.floor(rnd(state) * (H - 2)), i = idx(x, y);
@@ -848,6 +933,7 @@ export function tick(state, dt, ev = []) {
       case 'build': updateBuild(state, s, dt, ev); break;
     }
   }
+  updateRaiders(state, dt, ev);
   state.asg += dt;
   if (state.asg >= 0.5) { state.asg = 0; assign(state); }
   state.sec += dt;
