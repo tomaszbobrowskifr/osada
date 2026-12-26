@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { setPaused, startUpgrade, stock, trade, canTrade, MAP_SIZES, seasonOf, canFillOrder, fillOrder, planRoad, bridgeCost, charmOf, newGame, tick, place, canPlace, placeRoad, removeAt, serialize, deserialize, hqOf, housingOf, idx, W, H, findPath } from '../js/sim.js';
+import { setPaused, startUpgrade, stock, trade, canTrade, MAP_SIZES, seasonOf, canFillOrder, fillOrder, planRoad, canSendTrip, sendTrip, bridgeCost, charmOf, newGame, tick, place, canPlace, placeRoad, removeAt, serialize, deserialize, hqOf, housingOf, idx, W, H, findPath } from '../js/sim.js';
 
 const DT = 1 / 30;
 const run = (s, seconds, ev = []) => { for (let i = 0; i < seconds * 30; i++) tick(s, DT, ev); return ev; };
@@ -380,4 +380,37 @@ test('ozdoby dodają uroku, a urok przyspiesza przybywanie osadników', () => {
   const [p0, c0] = grow(false), [p1, c1] = grow(true);
   assert.equal(c0, 0); assert.equal(c1, 6);
   assert.ok(p1 > p0, `z ozdobami ${p1}, bez ${p0}`);
+});
+
+test('myśliwy poluje w gęstym lesie, także zimą', () => {
+  const { s } = setup(21);
+  const hq = hqOf(s); Object.assign(hq.out, { plank: 50, food: 500 });
+  for (let dy = -4; dy <= -1; dy++) for (let dx = 4; dx <= 8; dx++) { const i = idx(hq.x + dx, hq.y + dy); if (s.terrain[i] === 0 && !s.bld[i] && !s.rock[i] && !s.ore[i] && !s.gold[i]) s.tree[i] = 1; }
+  const [x, y] = near(s, hq.x + 3, hq.y);
+  const h = place(s, 'hunter', x, y);
+  s.time = 451;   // zima
+  const f0 = stock(s, 'food');
+  let got = 0;
+  for (let i = 0; i < 150; i++) { run(s, 1); got = Math.max(got, h.out.food || 0); }
+  assert.ok(h.built && got > 0, 'myśliwy przyniósł żywność');
+});
+
+test('przystań: tylko przy wodzie, wyprawa kosztuje i wraca z ładunkiem', () => {
+  const { s } = setup(8);
+  const hq = hqOf(s); Object.assign(hq.out, { plank: 50, stone: 50, food: 500 });
+  assert.equal(canPlace(s, 'port', hq.x + 1, hq.y + 1).ok, false);
+  let spot = -1;
+  for (let i = 0; i < s.terrain.length && spot < 0; i++) if (canPlace(s, 'port', i % W, (i / W) | 0).ok && Math.hypot((i % W) - hq.x, ((i / W) | 0) - hq.y) < 14) spot = i;
+  const p = place(s, 'port', spot % W, (spot / W) | 0);
+  assert.equal(canSendTrip(s, p), false);
+  run(s, 150);
+  assert.ok(p.built);
+  const food = stock(s, 'food'), plank = stock(s, 'plank');
+  assert.ok(sendTrip(s, p)); assert.equal(sendTrip(s, p), false);
+  assert.ok(stock(s, 'plank') === plank - 4 && stock(s, 'food') === food - 10);
+  const back = deserialize(serialize(s));
+  assert.ok(back.buildings.find(b => b.type === 'port').trip > 0);
+  const ev = run(s, 125);
+  const e = ev.find(e => e.k === 'trip');
+  assert.ok(e && e.n > 0 && !p.trip && s.trips === 1);
 });

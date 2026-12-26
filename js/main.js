@@ -159,6 +159,7 @@ function handleEvents(ev) {
     if (e.k === 'season') toast(['Nadeszła wiosna: las rośnie szybciej.', 'Nadeszło lato: zboże rośnie szybciej.', 'Nadeszła jesień.', 'Nadeszła zima: pola nie rosną, ryby biorą gorzej.'][e.s], 3500);
     else if (e.k === 'winterSoon') toast('Zbliża się zima. Zadbaj o zapas żywności.', 4000);
     else if (e.k === 'order') toast('Kupcy mają nowe zlecenie.', 3000);
+    else if (e.k === 'trip') { sfx('coin'); toast(`Łódź wróciła z wyprawy: ${e.n} × ${GOOD_NAMES[e.g]}.`, 4000); }
     else if (e.k === 'orderGone') toast('Zlecenie kupców wygasło.');
     if (e.k === 'built') toast(`Gotowe: ${B[e.type].name}`);
     else if (e.k === 'upgraded') toast(e.type !== 'castle' ? `Ulepszono: ${B[e.type].name}` : e.lvl >= CASTLE_MAX ? 'Zamek ukończony! Osada stała się grodem.' : `Zamek: ukończono etap ${e.lvl} z ${CASTLE_MAX}`, 4000);
@@ -191,9 +192,11 @@ function statusOf(b) {
     return [`Osadnicy: ${pop} z ${cap} miejsc. ${why}`, false];
   }
   if (b.type === 'house') return [`Mieszka tu do ${b.lvl === 2 ? 7 : 4} osadników`, false];
+  if (d.port) { const left = Math.max(0, Math.ceil((b.trip || 0) - state.time)); return [b.trip ? `Łódź na wyprawie, wróci za ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : 'Łódź czeka przy pomoście', false]; }
+  if (d.charm) return [`Ozdoba: +${d.charm} do uroku osady`, false];
   if (b.paused) return ['Praca wstrzymana', false];
   if (!b.worker) return ['Czeka na wolnego osadnika', true];
-  if (b.st === 'nores') return [{ woodcutter: 'Brak dorosłych drzew w zasięgu', quarry: 'Brak skał w zasięgu', farm: 'Brak miejsca na pola', forester: 'Brak miejsca na sadzonki', fisher: 'Brak brzegu wody w zasięgu', mine: 'Brak rudy w zasięgu', goldmine: 'Brak złota w zasięgu' }[b.type], true];
+  if (b.st === 'nores') return [{ woodcutter: 'Brak dorosłych drzew w zasięgu', quarry: 'Brak skał w zasięgu', farm: 'Brak miejsca na pola', forester: 'Brak miejsca na sadzonki', fisher: 'Brak brzegu wody w zasięgu', hunter: 'Brak gęstego lasu w zasięgu', mine: 'Brak rudy w zasięgu', goldmine: 'Brak złota w zasięgu' }[b.type], true];
   if (b.st === 'full') return ['Pełno: czeka na odbiór towaru', false];
   if (b.st === 'noinput') return [`Czeka na: ${GOOD_NAMES[d.proc.in]}`, false];
   if (d.cheer && b.st === 'ok') return ['Goście piją piwo: osadnicy są zadowoleni', false];
@@ -233,6 +236,11 @@ function refreshInfo(rebuild) {
     row.append(p);
   }
   if (b.built && b.type === 'market') { const tr = el('button', 'up', 'Handluj'); tr.onclick = () => showTrade(); row.append(tr); }
+  if (b.built && B[b.type].port && !b.trip) {
+    const ok = sim.canSendTrip(state, b), tr = el('button', ok ? 'up' : 'off', 'Wyślij wyprawę (10 żywności, 4 deski)');
+    tr.onclick = () => { if (sim.sendTrip(state, b)) { sfx('place'); toast('Łódź wypłynęła. Wróci za 2 minuty.'); refreshInfo(true); } else { sfx('error'); toast('Na wyprawę potrzeba 10 żywności i 4 desek'); } };
+    row.append(tr);
+  }
   if (sim.canUpgrade(b)) {
     const u = el('button', 'up');
     const uc = upgCostOf(b);
@@ -370,6 +378,8 @@ function showHelp() {
       <li><b>Złoto:</b> kopalnia złota przy złożu (jasne skały ze złotymi plamkami) i mennica dają monety.</li>
       <li><b>Targ:</b> wymienia nadwyżki: 4 sztuki dowolnego towaru za 1 inną, narzędzie za 10. Za monetę kupisz 1 towar, za 3 monety narzędzie.</li>
       <li><b>Zamek:</b> wielka budowla na koniec. Stawiasz go raz i rozbudowujesz w czterech etapach.</li>
+      <li><b>Myśliwy:</b> poluje w gęstym lesie, także zimą. Nie stawiaj go tam, gdzie drwal wycina drzewa.</li>
+      <li><b>Przystań:</b> stoi przy wodzie. Za 10 żywności i 4 deski łódź płynie na wyprawę i po 2 minutach przywozi losowy ładunek: kamień, rudę, złoto, monety, narzędzia i inne.</li>
       <li><b>Mosty:</b> drogę można poprowadzić przez wodę. Każde pole mostu kosztuje 2 deski. Most otwiera dostęp do wysp i drugiego brzegu.</li>
       <li><b>Ozdoby:</b> studnia, klomb i pomnik dodają osadzie uroku. Im więcej uroku (do 8), tym częściej przybywają nowi osadnicy.</li>
       <li><b>Zlecenia kupców:</b> gdy stoi targ, kupcy co jakiś czas proszą o partię towaru i płacą monetami. Zlecenie widać pod celem.</li>

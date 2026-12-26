@@ -1,5 +1,5 @@
 // Symulacja osady: czysta logika, bez rysowania. Stan to zwykłe dane (JSON).
-import { B, upgCostOf, tradeCost } from './defs.js';
+import { B, upgCostOf, tradeCost, TRIP_COST, TRIP_TIME } from './defs.js';
 
 // Rozmiar mapy zależy od gry: ustawia go newGame albo deserialize.
 export let W = 48, H = 48, N = W * H;
@@ -8,7 +8,7 @@ export const MAP_SIZES = [48, 64, 80];
 export const CAP = 4;            // ile towaru mieści się w budynku produkcyjnym
 const BUILD_TIME = 6;            // sekundy pracy budowniczego
 const PROC_IN = 3;             // ile surowca czeka w budynku przetwórczym
-const GOALS_V = 7;
+const GOALS_V = 8;
 export const BRIDGE_COST = 2;    // deski za każde pole mostu
 export const CHARM_MAX = 8;      // tyle uroku najbardziej przyspiesza przybywanie osadników
 const wet = (state, i) => state.terrain[i] === 1 && !state.road[i];
@@ -46,6 +46,7 @@ export const GOALS = [
   { t: 'Postaw browar i karczmę', f: s => has(s, 'brewery') && has(s, 'tavern') },
   { t: 'Postaw kopalnię złota i mennicę', f: s => has(s, 'goldmine') && has(s, 'mint') },
   { t: 'Zrealizuj 3 zlecenia kupców', f: s => (s.ordersDone || 0) >= 3 },
+  { t: 'Postaw przystań i wyślij wyprawę', f: s => (s.trips || 0) >= 1 },
   { t: 'Upiększ osadę: zdobądź 6 punktów uroku', f: s => charmOf(s) >= 6 },
   { t: 'Osiągnij 40 osadników', f: s => s.settlers.length >= 40 },
   { t: 'Zbuduj zamek', f: s => has(s, 'castle') },
@@ -121,6 +122,23 @@ function updateOrders(state, ev) {
   const n = g === 'tool' ? 3 + Math.floor(rnd(state) * 4) : 10 + 5 * Math.floor(rnd(state) * 5);
   state.order = { g, n, coin: Math.max(1, Math.round(n * ORDER_VALUE[g] / 3)), until: state.time + 360 };
   ev.push({ k: 'order' });
+}
+// Wyprawy z przystani: łódź zabiera prowiant i deski, wraca z losowym ładunkiem.
+const LOOT = [['stone', 10, 6], ['ore', 5, 4], ['gold', 3, 3], ['coin', 3, 3], ['tool', 2, 2], ['pig', 3, 3], ['beer', 4, 3], ['grain', 10, 6]];
+export const canSendTrip = (state, b) => !!b && b.built && B[b.type].port && !b.trip && Object.entries(TRIP_COST).every(([g, n]) => freeStock(state, g) >= n);
+export function sendTrip(state, b) {
+  if (!canSendTrip(state, b)) return false;
+  for (const [g, n] of Object.entries(TRIP_COST)) for (let i = 0; i < n; i++) takeStock(state, g);
+  b.trip = state.time + TRIP_TIME;
+  return true;
+}
+function updateTrips(state, ev) {
+  for (const b of state.buildings) {
+    if (!b.trip || state.time < b.trip) continue;
+    const [g, base, extra] = LOOT[Math.floor(rnd(state) * LOOT.length)], n = base + Math.floor(rnd(state) * (extra + 1)), hq = hqOf(state);
+    b.trip = 0; hq.out[g] = (hq.out[g] || 0) + n; state.trips = (state.trips || 0) + 1;
+    ev.push({ k: 'trip', g, n });
+  }
 }
 export const canFillOrder = (state) => !!state.order && freeStock(state, state.order.g) >= state.order.n;
 export function fillOrder(state) {
@@ -344,6 +362,7 @@ export function canPlace(state, type, x, y) {
   if (state.bld[i]) return { ok: false, why: 'To miejsce jest zajęte' };
   if (state.rock[i]) return { ok: false, why: 'Na skałach nie da się budować' };
   if (state.ore[i] || state.gold[i]) return { ok: false, why: 'Na złożu nie da się budować' };
+  if (B[type]?.port && !nearWater(state, x, y)) return { ok: false, why: 'Przystań musi stać przy wodzie' };
   if (type === 'castle' && state.buildings.some(b => b.type === 'castle')) return { ok: false, why: 'Zamek może być tylko jeden' };
   return { ok: true };
 }
@@ -456,7 +475,7 @@ function clearAround(state, x, y) {
   }
   return true;
 }
-const ACT_TIME = { chop: 3, mine: 4, harvest: 2, sow: 2, plant: 2.5, fish: 7, dig: 6 };
+const ACT_TIME = { chop: 3, mine: 4, harvest: 2, sow: 2, plant: 2.5, fish: 7, dig: 6, hunt: 8 };
 const nearWater = (state, x, y) => [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => inMap(x + dx, y + dy) && state.terrain[idx(x + dx, y + dy)] === 1);
 
 function chooseWork(state, b, s) {
@@ -495,6 +514,12 @@ function chooseWork(state, b, s) {
       const t = scan(state, b, r, (i, x, y) => state.terrain[i] === 0 && !state.bld[i] && state._reach[i] && nearWater(state, x, y) && free(i));
       return t < 0 ? 'nores' : { tile: t, act: 'fish' };
     }
+    case 'hunter': {
+      if ((b.out.food || 0) >= capOf(b)) return 'full';
+      const tr = (x, y) => inMap(x, y) && state.tree[idx(x, y)] === 1;
+      const t = scan(state, b, r, (i, x, y) => state.tree[i] === 1 && state._reach[i] && tr(x + 1, y) + tr(x - 1, y) + tr(x, y + 1) + tr(x, y - 1) >= 3 && free(i));
+      return t < 0 ? 'nores' : { tile: t, act: 'hunt' };
+    }
     case 'forester': {
       const t = scan(state, b, r, (i, x, y) => freeGrass(state, i) && clearAround(state, x, y) && free(i));
       return t < 0 ? 'nores' : { tile: t, act: 'plant' };
@@ -510,7 +535,7 @@ function finishAct(state, s, t) {
     case 'mine': if (state.rock[i] > 0) { state.rock[i]--; s.carry = 'stone'; } break;
     case 'dig': { const k = t.kind || 'ore'; if (state[k][i] > 0) { state[k][i]--; s.carry = k; } break; }
     case 'harvest': if (state.field[i] >= 100) { state.field[i] = 1; s.carry = 'grain'; } break;
-    case 'fish': s.carry = 'food'; break;
+    case 'fish': case 'hunt': s.carry = 'food'; break;
     case 'sow': if (freeGrass(state, i)) state.field[i] = 1; break;
     case 'plant': if (freeGrass(state, i)) state.tree[i] = SAPLING_TIME; break;
   }
@@ -587,7 +612,7 @@ function updateCarry(state, s, dt) {
   }
 }
 // kolejność obsadzania budynków pracownikami: najpierw to, bez czego osada staje
-const STAFF_ORDER = ['woodcutter', 'sawmill', 'fisher', 'quarry', 'farm', 'mill', 'bakery', 'mine', 'smithy', 'ranch', 'butcher', 'goldmine', 'mint', 'brewery', 'tavern', 'forester'];
+const STAFF_ORDER = ['woodcutter', 'sawmill', 'fisher', 'hunter', 'quarry', 'farm', 'mill', 'bakery', 'mine', 'smithy', 'ranch', 'butcher', 'goldmine', 'mint', 'brewery', 'tavern', 'forester'];
 const matsDone = (b) => Object.entries((b.built ? upgCostOf(b) : B[b.type].cost) || {}).every(([g, n]) => (b.del[g] || 0) >= n);
 const underWork = (b) => !b.built || !!b.upg;   // budowa albo ulepszanie
 
@@ -709,6 +734,7 @@ function everySecond(state, ev) {
     if (fg && field[i] > 0 && field[i] < 100) field[i] = Math.min(100, field[i] + fg);
   }
   updateOrders(state, ev);
+  updateTrips(state, ev);
   // las sam się powoli rozrasta (zimą nie)
   for (let k = 0; k < (se === 3 ? 0 : 12); k++) {
     const x = 1 + Math.floor(rnd(state) * (W - 2)), y = 1 + Math.floor(rnd(state) * (H - 2)), i = idx(x, y);

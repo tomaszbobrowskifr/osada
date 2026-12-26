@@ -140,6 +140,22 @@ export function drawBuilding(ctx, type, cx, by, u, t = 0, lvl = 1) {
       ctx.beginPath(); ctx.moveTo(-5, -9); ctx.lineTo(5, 0); ctx.moveTo(5, -9); ctx.lineTo(-5, 0); ctx.stroke();
       ctx.lineWidth = 1; ctx.strokeStyle = OUT; ctx.strokeRect(-5, -9, 10, 9);
       break;
+    case 'hunter':
+      box(ctx, 16, 10, '#8a6a45', 9, '#5d6b2f');
+      door(ctx, -2);
+      ctx.strokeStyle = '#5a3a1c'; ctx.lineWidth = 1.3; ctx.beginPath(); ctx.arc(11, -8, 6, -1.2, 1.2); ctx.stroke();
+      ctx.strokeStyle = OUT; ctx.lineWidth = 0.6; ctx.beginPath(); ctx.moveTo(13.2, -13.6); ctx.lineTo(13.2, -2.4); ctx.stroke();
+      break;
+    case 'port':
+      ctx.fillStyle = '#b08a55'; ctx.strokeStyle = '#5a3a1c'; ctx.lineWidth = 1; ctx.fillRect(-15, -4, 30, 5); ctx.strokeRect(-15, -4, 30, 5);
+      ctx.fillStyle = '#5a3a1c'; for (const x of [-13, -4, 5, 13]) ctx.fillRect(x - 1, -1, 2, 5);
+      ctx.translate(-6, -4); box(ctx, 13, 8, '#c8a56e', 7, '#3f78a8'); door(ctx, 0, 4, 5); ctx.translate(6, 4);
+      if (lvl) {   // łódź przy pomoście
+        poly(ctx, [4, -6, 16, -6, 13.5, -1.5, 6.5, -1.5], '#8a5a2b', OUT);
+        ctx.strokeStyle = OUT; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(10, -6); ctx.lineTo(10, -20); ctx.stroke();
+        poly(ctx, [10.8, -19, 10.8, -8, 16.5, -8], '#f5efe0', OUT);
+      }
+      break;
     case 'fisher':
       box(ctx, 16, 10, '#a9825a', 9, '#3f78a8');
       door(ctx, -2);
@@ -332,7 +348,7 @@ function drawRock(ctx, x, y, amt) {
   poly(ctx, [3, 2, 5, -6, 11, -4, 12, 2], '#a3a9ae', '#4d5257');
   ctx.restore();
 }
-const TUNIC = { woodcutter: '#4f7a3a', forester: '#2f6b45', sawmill: '#8a5a2b', quarry: '#7d848a', farm: '#c9a227', fisher: '#3f78a8', mill: '#e8dcc0', bakery: '#f4efe2', mine: '#5b4a44', smithy: '#3b3b3b', ranch: '#e58a96', butcher: '#8f2f2f', brewery: '#a9723a', tavern: '#7a4a2b', goldmine: '#c9931a', mint: '#5c6f5a' };
+const TUNIC = { woodcutter: '#4f7a3a', forester: '#2f6b45', sawmill: '#8a5a2b', quarry: '#7d848a', farm: '#c9a227', hunter: '#5d6b2f', fisher: '#3f78a8', mill: '#e8dcc0', bakery: '#f4efe2', mine: '#5b4a44', smithy: '#3b3b3b', ranch: '#e58a96', butcher: '#8f2f2f', brewery: '#a9723a', tavern: '#7a4a2b', goldmine: '#c9931a', mint: '#5c6f5a' };
 function drawSettler(ctx, state, s, t) {
   const px = s.x * T, py = s.y * T + 4;
   const moving = s.path && s.path.length > 0;
@@ -471,7 +487,7 @@ export function render(ctx, state, cam, vw, vh, ui, now) {
       else if (bld[i]) {
         const b = getB(state, bld[i]), cx = x * T + T / 2, by = y * T + T - 4;
         if (!b) continue;
-        if (b.built) drawBuilding(ctx, b.type, cx, by, b.type === 'castle' ? T * 1.3 : T, t, b.lvl || 1); else drawSite(ctx, b, cx, by);
+        if (b.built) drawBuilding(ctx, b.type, cx, by, b.type === 'castle' ? T * 1.3 : T, t, b.type === 'port' ? (b.trip ? 0 : 1) : b.lvl || 1); else drawSite(ctx, b, cx, by);
         if (b.lvl === 2 && b.type !== 'castle') {
           ctx.fillStyle = '#f2c230'; ctx.strokeStyle = OUT; ctx.lineWidth = 0.8; ctx.beginPath();
           for (let k = 0; k < 10; k++) { const a = -1.5708 + k * 0.6283, r = k % 2 ? 2 : 4.5; ctx.lineTo(cx + 11 + Math.cos(a) * r, by - 25 + Math.sin(a) * r); }

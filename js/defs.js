@@ -12,6 +12,8 @@ export const B = {
   sawmill: { name: 'Tartak', short: 'Tartak', cost: { plank: 3, stone: 2 }, worker: true, proc: { in: 'log', out: 'plank', time: 5, n: 1 }, desc: 'Przerabia pnie na deski.' },
   quarry: { name: 'Kamieniołom', short: 'Kamieniołom', cost: { plank: 3 }, radius: 6, worker: true, desc: 'Wydobywa kamień ze skał w okolicy.' },
   farm: { name: 'Farma', short: 'Farma', cost: { plank: 4, stone: 2 }, radius: 2, worker: true, desc: 'Zakłada pola wokół siebie i zbiera zboże.' },
+  hunter: { name: 'Chata myśliwego', short: 'Myśliwy', cost: { plank: 3 }, radius: 5, worker: true, desc: 'Poluje w gęstym lesie. Daje żywność także zimą, ale potrzebuje dużo drzew w pobliżu.' },
+  port: { name: 'Przystań', short: 'Przystań', cost: { plank: 6, stone: 2 }, port: true, desc: 'Stąd wysyłasz łódź na wyprawy. Wraca po 2 minutach z ładunkiem. Musi stać przy wodzie.' },
   fisher: { name: 'Chata rybaka', short: 'Rybak', cost: { plank: 3 }, radius: 4, worker: true, desc: 'Łowi ryby z brzegu. Najprostsze źródło żywności.' },
   mill: { name: 'Młyn', short: 'Młyn', cost: { plank: 4, stone: 3 }, worker: true, proc: { in: 'grain', out: 'flour', time: 6, n: 1 }, desc: 'Miele zboże na mąkę.' },
   bakery: { name: 'Piekarnia', short: 'Piekarnia', cost: { plank: 3, stone: 4 }, worker: true, proc: { in: 'flour', out: 'food', time: 6, n: 2 }, desc: 'Piecze chleb: z jednej mąki dwie porcje żywności.' },
@@ -34,11 +36,11 @@ export const B = {
 
 export const BUILD_ORDER = ['woodcutter', 'sawmill', 'quarry', 'forester', 'house', 'store',
   'fisher', 'farm', 'mill', 'bakery', 'ranch', 'butcher', 'brewery', 'tavern',
-  'mine', 'smithy', 'goldmine', 'mint', 'market', 'castle', 'well', 'garden', 'statue'];
+  'mine', 'smithy', 'goldmine', 'mint', 'market', 'castle', 'well', 'garden', 'statue', 'hunter', 'port'];
 export const CATS = [
   { name: 'Podstawy', types: ['woodcutter', 'sawmill', 'quarry', 'forester', 'house', 'store'] },
-  { name: 'Żywność', types: ['fisher', 'farm', 'mill', 'bakery', 'ranch', 'butcher', 'brewery', 'tavern'] },
-  { name: 'Rzemiosło', types: ['mine', 'smithy', 'goldmine', 'mint', 'market', 'castle'] },
+  { name: 'Żywność', types: ['fisher', 'hunter', 'farm', 'mill', 'bakery', 'ranch', 'butcher', 'brewery', 'tavern'] },
+  { name: 'Rzemiosło', types: ['mine', 'smithy', 'goldmine', 'mint', 'market', 'port', 'castle'] },
   { name: 'Ozdoby', types: ['well', 'garden', 'statue'] },
 ];
 
@@ -56,3 +58,6 @@ export function upgCostOf(b) {
 
 // Handel na targu: ile sztuk trzeba oddać za jedną sztukę towaru.
 export const tradeCost = (get, give) => (give === 'coin' ? (get === 'tool' ? 3 : 1) : get === 'tool' ? 10 : 4);
+
+export const TRIP_COST = { food: 10, plank: 4 };
+export const TRIP_TIME = 120;
