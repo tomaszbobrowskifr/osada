@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { setPaused, startUpgrade, stock, trade, canTrade, MAP_SIZES, seasonOf, canFillOrder, fillOrder, planRoad, startRaid, setPeace, EVENTS, canAcceptEvent, resolveEvent, canSendTrip, sendTrip, bridgeCost, charmOf, newGame, tick, place, canPlace, GOALS, placeRoad, removeAt, serialize, deserialize, hqOf, housingOf, idx, W, H, findPath } from '../js/sim.js';
+import { setPaused, startUpgrade, stock, trade, canTrade, MAP_SIZES, seasonOf, canFillOrder, fillOrder, planRoad, research, canResearch, canUpgrade, startRaid, setPeace, EVENTS, canAcceptEvent, resolveEvent, canSendTrip, sendTrip, bridgeCost, charmOf, newGame, tick, place, canPlace, GOALS, placeRoad, removeAt, serialize, deserialize, hqOf, housingOf, idx, W, H, findPath } from '../js/sim.js';
 
 const DT = 1 / 30;
 const run = (s, seconds, ev = []) => { for (let i = 0; i < seconds * 30; i++) tick(s, DT, ev); return ev; };
@@ -480,4 +480,26 @@ test('rabusie: kradną z magazynu, wieże ich przepędzają, tryb pokojowy ich w
   const ev = sched(false);
   assert.ok(ev.some(e => e.k === 'raidSoon') && ev.some(e => e.k === 'raid'));
   assert.ok(!sched(true).some(e => e.k === 'raid' || e.k === 'raidSoon'));
+});
+
+test('szkoła daje wiedzę, wynalazki działają, architektura odblokowuje trzeci poziom', () => {
+  const { s, cx, cy, put } = setup(51);
+  const hq = hqOf(s); Object.assign(hq.out, { plank: 300, stone: 300, food: 2000, tool: 30, coin: 10 });
+  put('school', cx + 2, cy + 2);
+  const h = put('house', cx - 2, cy + 2);
+  assert.equal(canResearch(s, 'carts'), false);
+  run(s, 240);
+  assert.ok(s.know >= 8 && s.know <= 40, 'wiedza: ' + s.know);
+  assert.ok(research(s, 'carts')); assert.equal(research(s, 'carts'), false);
+  assert.ok(s.done['Postaw szkołę i odkryj wynalazek'] || (run(s, 2), s.done['Postaw szkołę i odkryj wynalazek']));
+  assert.ok(startUpgrade(s, h)); run(s, 120);
+  assert.equal(h.lvl, 2); assert.equal(canUpgrade(h, s), false, 'bez architektury nie ma poziomu 3');
+  s.know = 20; assert.ok(research(s, 'arch'));
+  const cap = housingOf(s);
+  assert.ok(startUpgrade(s, h)); run(s, 150);
+  assert.equal(h.lvl, 3); assert.equal(housingOf(s), cap + 3); assert.equal(canUpgrade(h, s), false);
+  const back = deserialize(serialize(s));
+  assert.ok(back.tech.arch && back.tech.carts);
+  const old = JSON.parse(serialize(s)); delete old.tech; delete old.know;
+  run(deserialize(JSON.stringify(old)), 5);
 });

@@ -1,5 +1,6 @@
 // Symulacja osady: czysta logika, bez rysowania. Stan to zwykłe dane (JSON).
-import { B, upgCostOf, tradeCost, TRIP_COST, TRIP_TIME, GOODS } from './defs.js';
+import { B, upgCostOf, tradeCost, TRIP_COST, TRIP_TIME, GOODS, TECHS, KNOW_MAX } from './defs.js';
+let TECH = {};   // wynalazki stanu, który właśnie jest liczony
 
 // Rozmiar mapy zależy od gry: ustawia go newGame albo deserialize.
 export let W = 48, H = 48, N = W * H;
@@ -36,10 +37,12 @@ export const GOALS = [
   { t: 'Osiągnij 12 osadników', f: s => s.settlers.length >= 12 },
   { t: 'Zgromadź 20 desek i 20 kamieni', e: 1, f: s => stock(s, 'plank') >= 20 && stock(s, 'stone') >= 20 },
   { t: 'Osiągnij 25 osadników', f: s => s.settlers.length >= 25 },
+  { t: 'Postaw szkołę i odkryj wynalazek', c: 1, f: s => Object.keys(s.tech || {}).length >= 1 },
+  { t: 'Ulepsz budynek do trzeciego poziomu', c: 1, f: s => s.buildings.some(b => b.lvl === 3 && b.type !== 'castle') },
   { t: 'Postaw wieżę strażniczą', f: s => has(s, 'tower') },
   { t: 'Postaw kopalnię rudy przy złożu', f: s => has(s, 'mine') },
   { t: 'Postaw kuźnię', f: s => has(s, 'smithy') },
-  { t: 'Ulepsz dowolny budynek', f: s => s.buildings.some(b => b.lvl === 2 && b.type !== 'castle') },
+  { t: 'Ulepsz dowolny budynek', f: s => s.buildings.some(b => b.lvl >= 2 && b.type !== 'castle') },
   { t: 'Postaw skład', f: s => has(s, 'store') },
   { t: 'Zgromadź 30 porcji żywności', e: 1, f: s => stock(s, 'food') >= 30 },
   { t: 'Postaw targ', f: s => has(s, 'market') },
@@ -87,7 +90,7 @@ export const inMap = (x, y) => x >= 0 && y >= 0 && x < W && y < H;
 export const tileOf = (s) => Math.floor(s.x) + Math.floor(s.y) * W;
 export const getB = (state, id) => state._bm.get(id);
 export const hqOf = (state) => state.buildings[0];
-export const housingOf = (state) => state.buildings.reduce((a, b) => a + (b.built ? (B[b.type].housing || 0) * (b.type === 'castle' ? (b.lvl || 1) : 1) + (b.type === 'house' && b.lvl === 2 ? 3 : 0) : 0), 0);
+export const housingOf = (state) => state.buildings.reduce((a, b) => a + (b.built ? (B[b.type].housing || 0) * (b.type === 'castle' ? (b.lvl || 1) : 1) + (b.type === 'house' ? (b.lvl === 3 ? 6 : b.lvl === 2 ? 3 : 0) : 0) : 0), 0);
 const isStore = (b) => b.built && !!B[b.type].store;
 /** Łączny zapas towaru we wszystkich magazynach. */
 export function stock(state, g) {
@@ -180,7 +183,7 @@ function updateRaiders(state, dt, ev) {
     if (r.wait > 0) { r.wait -= dt; continue; }
     for (const g of guards) {
       if (Math.hypot(g.x + 0.5 - r.x, g.y + 0.5 - r.y) > B[g.type].radius + 0.5) continue;
-      r.hp -= B[g.type].guard * dt; r.hitT = state.time; r.by = g.id;
+      r.hp -= B[g.type].guard * (TECH.guard ? 1.5 : 1) * dt; r.hitT = state.time; r.by = g.id;
     }
     if (r.hp <= 0) {   // przepędzony: łup wraca do magazynu
       const hq = hqOf(state);
@@ -281,8 +284,8 @@ export function trade(state, give, get) {
   hq.out[get] = (hq.out[get] || 0) + 1;
   return true;
 }
-const speedOf = (b) => (b.lvl === 2 ? 0.6 : 1);
-const capOf = (b) => (b.lvl === 2 ? CAP + 2 : CAP);
+const speedOf = (b) => (b.lvl === 3 ? 0.4 : b.lvl === 2 ? 0.6 : 1) * (TECH.craft ? 0.85 : 1);
+const capOf = (b) => (b.lvl === 3 ? CAP + 4 : b.lvl === 2 ? CAP + 2 : CAP);
 
 function derive(state) {
   state._bm = new Map(state.buildings.map(b => [b.id, b]));
@@ -359,7 +362,7 @@ export function newGame(seed = (Math.random() * 2 ** 31) | 0, size = 48) {
   const s = {
     v: 1, gv: GOALS_V, w: size, h: size, seed, rng: seed | 0, time: 0, nextId: 1,
     terrain: mk(N), tree: mk(N), rock: mk(N), ore: mk(N), gold: mk(N), road: mk(N), field: mk(N), bld: mk(N),
-    buildings: [], settlers: [], eat: 0, grow: 0, hungry: false, goal: 0, done: {}, raiders: [], sec: 0, asg: 0,
+    buildings: [], settlers: [], eat: 0, grow: 0, hungry: false, goal: 0, done: {}, raiders: [], tech: {}, know: 0, sec: 0, asg: 0,
   };
   genMap(s);
   const cx = W >> 1, cy = H >> 1;
@@ -393,6 +396,7 @@ export function deserialize(str) {
   }
   s.gv = GOALS_V;
   s.raiders = s.raiders || [];
+  s.tech = s.tech || {}; s.know = s.know || 0;
   s.goal = nextGoal(s);
   // zapisy sprzed wprowadzenia rudy i złota dostają złoża na wolnej trawie
   const hadOre = Array.isArray(s.ore), hadGold = Array.isArray(s.gold);
@@ -570,6 +574,7 @@ function step(state, s, dt) {
   if (!s.path || !s.path.length) return true;
   const i = tileOf(s);
   let sp = state.road[i] ? 2.6 : (state.tree[i] || state.rock[i]) ? 1.1 : 1.7;
+  if (TECH.carts) sp *= 1.15;
   if (state.hungry) sp *= 0.6;
   else if (state.cheer > state.time) sp *= 1.2;
   let remain = sp * dt;
@@ -752,9 +757,16 @@ const matsDone = (b) => Object.entries((b.built ? upgCostOf(b) : B[b.type].cost)
 const underWork = (b) => !b.built || !!b.upg;   // budowa albo ulepszanie
 
 /** Zleca ulepszenie budynku na poziom 2. Materiały przyniosą tragarze. */
-export function canUpgrade(b) { return b.built && !b.upg && !!upgCostOf(b); }
+export function canUpgrade(b, state) { return b.built && !b.upg && !!upgCostOf(b, !!(state ? state.tech.arch : TECH.arch)); }
+/** Odkrywa wynalazek za punkty wiedzy. */
+export const canResearch = (state, id) => !!TECHS[id] && !state.tech[id] && state.know >= TECHS[id].c;
+export function research(state, id) {
+  if (!canResearch(state, id)) return false;
+  state.know -= TECHS[id].c; state.tech[id] = 1;
+  return true;
+}
 export function startUpgrade(state, b) {
-  if (!canUpgrade(b)) return false;
+  if (!canUpgrade(b, state)) return false;
   b.upg = true; b.prog = 0; b.del = {};
   return true;
 }
@@ -863,7 +875,7 @@ function everySecond(state, ev) {
   const se = seasonOf(state);
   if (state.season !== se) { if (state.season != null) ev.push({ k: 'season', s: se }); state.season = se; state.wwarn = false; }
   if (se === 2 && !state.wwarn && state.time % SEASON_LEN >= SEASON_LEN - 40) { state.wwarn = true; ev.push({ k: 'winterSoon' }); }
-  const fg = se === 3 ? 0 : se === 1 ? FIELD_GROW * 1.25 : FIELD_GROW, tg = se === 0 ? 2 : 1;
+  const fg = (se === 3 ? 0 : se === 1 ? FIELD_GROW * 1.25 : FIELD_GROW) * (TECH.crops ? 1.3 : 1), tg = se === 0 ? 2 : 1;
   for (let i = 0; i < N; i++) {
     if (tree[i] > 1) tree[i] = Math.max(1, tree[i] - tg);
     if (fg && field[i] > 0 && field[i] < 100) field[i] = Math.min(100, field[i] + fg);
@@ -880,7 +892,8 @@ function everySecond(state, ev) {
   }
   // jedzenie i przyrost ludności
   const hq = hqOf(state), pop = state.settlers.length;
-  state.eat += pop / EAT_PERIOD;
+  state.eat += pop / EAT_PERIOD * (TECH.herbs ? 0.8 : 1);
+  state.know = Math.min(KNOW_MAX, state.know + Math.min(3, state.buildings.filter(b => b.built && B[b.type].school).length) / 15);
   while (state.eat >= 1) {
     state.eat--;
     if (takeStock(state, 'food')) state.hungry = false;
@@ -909,6 +922,7 @@ function everySecond(state, ev) {
 }
 
 export function tick(state, dt, ev = []) {
+  TECH = state.tech;
   state.time += dt;
   for (const s of state.settlers) {
     const t = s.task;

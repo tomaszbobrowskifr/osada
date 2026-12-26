@@ -1,6 +1,6 @@
 // Pętla gry, sterowanie dotykiem, interfejs i zapis.
 import * as sim from './sim.js';
-import { B, BUILD_ORDER, CATS, GOODS, GOOD_NAMES, upgCostOf, tradeCost, CASTLE_MAX } from './defs.js';
+import { B, BUILD_ORDER, CATS, GOODS, GOOD_NAMES, upgCostOf, tradeCost, CASTLE_MAX, TECHS, KNOW_MAX } from './defs.js';
 import { render, drawBuilding, drawGood, T } from './render.js';
 
 const SAVE_KEY = 'osada.save.v1';
@@ -203,8 +203,9 @@ function statusOf(b) {
       : 'Nowi osadnicy przybywają co pewien czas.';
     return [`Osadnicy: ${pop} z ${cap} miejsc. ${why}`, false];
   }
-  if (b.type === 'house') return [`Mieszka tu do ${b.lvl === 2 ? 7 : 4} osadników`, false];
+  if (b.type === 'house') return [`Mieszka tu do ${b.lvl === 3 ? 10 : b.lvl === 2 ? 7 : 4} osadników`, false];
   if (d.port) { const left = Math.max(0, Math.ceil((b.trip || 0) - state.time)); return [b.trip ? `Łódź na wyprawie, wróci za ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : 'Łódź czeka przy pomoście', false]; }
+  if (d.school) return [`Wiedza: ${Math.floor(state.know)} z ${KNOW_MAX}. Stuknij „Nauka”, żeby odkrywać wynalazki.`, false];
   if (d.guard) return ['Straż czuwa. Przepędza rabusiów w zasięgu.', false];
   if (d.charm) return [`Ozdoba: +${d.charm} do uroku osady`, false];
   if (b.paused) return ['Praca wstrzymana', false];
@@ -231,7 +232,7 @@ function refreshInfo(rebuild) {
   if (!rebuild && info.dataset.sig === sig) return;
   info.dataset.sig = sig;
   const st = el('p', 'st' + (warn ? ' warn' : ''), text);
-  const kids = [el('h3', null, B[b.type].name + (b.lvl === 2 && b.type !== 'castle' ? ' (poziom 2)' : '')), el('p', null, B[b.type].desc), st];
+  const kids = [el('h3', null, B[b.type].name + (b.lvl >= 2 && b.type !== 'castle' ? ` (poziom ${b.lvl})` : '')), el('p', null, B[b.type].desc), st];
   if (b.built && b.type !== 'house' && b.type !== 'castle' && b.type !== 'market') {
     const row = el('div', 'stock');
     for (const g of GOODS) if (stock[g] > 0 || (B[b.type].store && g in stock)) { const s = el('span'); s.append(goodIcon(g, 18), String(stock[g])); row.append(s); }
@@ -254,9 +255,10 @@ function refreshInfo(rebuild) {
     tr.onclick = () => { if (sim.sendTrip(state, b)) { sfx('place'); toast('Łódź wypłynęła. Wróci za 2 minuty.'); refreshInfo(true); } else { sfx('error'); toast('Na wyprawę potrzeba 10 żywności i 4 desek'); } };
     row.append(tr);
   }
-  if (sim.canUpgrade(b)) {
+  if (b.built && B[b.type].school) { const rs = el('button', 'up', 'Nauka'); rs.onclick = () => showResearch(); row.append(rs); }
+  if (sim.canUpgrade(b, state)) {
     const u = el('button', 'up');
-    const uc = upgCostOf(b);
+    const uc = upgCostOf(b, !!state.tech.arch);
     u.append(b.type === 'castle' ? 'Rozbuduj ' : 'Ulepsz ');
     for (const g in uc) u.append(String(uc[g]), goodIcon(g, 16));
     u.onclick = () => { sim.startUpgrade(state, b); refreshInfo(true); };
@@ -395,6 +397,8 @@ function showHelp() {
       <li><b>Przystań:</b> stoi przy wodzie. Za 10 żywności i 4 deski łódź płynie na wyprawę i po 2 minutach przywozi losowy ładunek: kamień, rudę, złoto, monety, narzędzia i inne.</li>
       <li><b>Mosty:</b> drogę można poprowadzić przez wodę. Każde pole mostu kosztuje 2 deski. Most otwiera dostęp do wysp i drugiego brzegu.</li>
       <li><b>Ozdoby:</b> studnia, klomb i pomnik dodają osadzie uroku. Im więcej uroku (do 8), tym częściej przybywają nowi osadnicy.</li>
+      <li><b>Szkoła i nauka:</b> szkoła gromadzi wiedzę (do 40 punktów). Stuknij szkołę i „Nauka”, żeby odkryć wynalazek, np. szybszych osadników albo trzeci poziom budynków.</li>
+      <li><b>Trzeci poziom:</b> po odkryciu architektury budynki i domy z poziomu 2 można ulepszyć jeszcze raz za 5 narzędzi, 6 desek i 2 monety. Dom mieści wtedy 10 osadników.</li>
       <li><b>Rabusie:</b> gdy osada ma 12 osadników, co kilka minut przychodzą rabusie. Nikogo nie krzywdzą i niczego nie niszczą: biorą po kilka towarów z magazynu i uciekają. Wieża strażnicza i koszary przepędzają tych, którzy wejdą w zasięg, a odebrany łup wraca. Rabusiów można wyłączyć w menu.</li>
       <li><b>Wydarzenia:</b> co kilka minut coś się dzieje: wędrowcy proszą o gościnę, kowal oferuje narzędzia albo po prostu dopisuje szczęście. Propozycje widać na niebieskiej plakietce pod celem; można odmówić.</li>
       <li><b>Zlecenia kupców:</b> gdy stoi targ, kupcy co jakiś czas proszą o partię towaru i płacą monetami. Zlecenie widać pod celem.</li>
@@ -453,6 +457,18 @@ function showEvent() {
   modal(el('h2', null, d.t), el('p', null, d.d), el('p', null, `Koszt: ${cost}. ${ok ? '' : 'Na razie cię nie stać. '}Propozycja wygasa sama, bez kary.`), c);
 }
 $('event').onclick = showEvent;
+function showResearch() {
+  const list = el('div', 'col');
+  for (const id in TECHS) {
+    const t = TECHS[id], have = state.tech[id], ok = sim.canResearch(state, id);
+    const b = btn(have ? `${t.n}: odkryte` : `${t.n} (${t.c} wiedzy)`, () => { if (sim.research(state, id)) { sfx('goal'); toast(`Odkryto: ${t.n}`); showResearch(); } }, have ? 'ghost' : ok ? 'yes' : 'off');
+    b.disabled = !ok;
+    list.append(b, el('p', 'small', t.d));
+  }
+  list.append(btn('Zamknij', closeModal));
+  const n = state.buildings.filter(b => b.built && B[b.type].school).length;
+  modal(el('h2', null, 'Nauka'), el('p', null, `Wiedza: ${Math.floor(state.know)} z ${KNOW_MAX}. ${n ? `Szkoły: ${n}, punkt co ${Math.round(15 / Math.min(3, n))} s.` : 'Bez szkoły wiedza nie rośnie.'}`), list);
+}
 function showOrder() {
   const o = state.order;
   if (!o) return;

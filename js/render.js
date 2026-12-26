@@ -266,6 +266,12 @@ export function drawBuilding(ctx, type, cx, by, u, t = 0, lvl = 1) {
       ctx.fillStyle = '#3b2a16'; ctx.beginPath(); ctx.moveTo(-3.5, 0); ctx.lineTo(-3.5, -6); ctx.arc(0, -6, 3.5, 3.1416, 0); ctx.lineTo(3.5, 0); ctx.fill();
       break;
     }
+    case 'school':
+      box(ctx, 22, 12, '#e8d8b8', 9, '#3f6f8f', 2);
+      door(ctx, -5); win(ctx, 4, -6);
+      ctx.fillStyle = '#8c6a4a'; ctx.strokeStyle = OUT; ctx.lineWidth = 1; ctx.fillRect(-2, -29, 4, 6); ctx.strokeRect(-2, -29, 4, 6);
+      ell(ctx, 0, -25.5, 1.4, 1.6, '#f2c230');
+      break;
     case 'tower':
       ctx.strokeStyle = OUT; ctx.lineWidth = 1;
       poly(ctx, [-6, 0, -5, -20, 5, -20, 6, 0], '#b9b0a0', OUT);
@@ -518,9 +524,9 @@ export function render(ctx, state, cam, vw, vh, ui, now) {
         const b = getB(state, bld[i]), cx = x * T + T / 2, by = y * T + T - 4;
         if (!b) continue;
         if (b.built) drawBuilding(ctx, b.type, cx, by, b.type === 'castle' ? T * 1.3 : T, t, b.type === 'port' ? (b.trip ? 0 : 1) : b.lvl || 1); else drawSite(ctx, b, cx, by);
-        if (b.lvl === 2 && b.type !== 'castle') {
+        if (b.lvl >= 2 && b.type !== 'castle') for (let n = 0; n < b.lvl - 1; n++) {
           ctx.fillStyle = '#f2c230'; ctx.strokeStyle = OUT; ctx.lineWidth = 0.8; ctx.beginPath();
-          for (let k = 0; k < 10; k++) { const a = -1.5708 + k * 0.6283, r = k % 2 ? 2 : 4.5; ctx.lineTo(cx + 11 + Math.cos(a) * r, by - 25 + Math.sin(a) * r); }
+          for (let k = 0; k < 10; k++) { const a = -1.5708 + k * 0.6283, r = k % 2 ? 2 : 4.5; ctx.lineTo(cx + 11 - n * 9 + Math.cos(a) * r, by - 25 + Math.sin(a) * r); }
           ctx.closePath(); ctx.fill(); ctx.stroke();
         }
         if (b.upg) {
