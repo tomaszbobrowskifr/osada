@@ -132,6 +132,44 @@ export function sendTrip(state, b) {
   b.trip = state.time + TRIP_TIME;
   return true;
 }
+// Wydarzenia: co kilka minut coś się dzieje. Część wymaga decyzji gracza, część to łut szczęścia.
+export const EVENTS = {
+  wanderers: { t: 'Wędrowcy', d: 'Dwoje wędrowców prosi o gościnę i chce zostać w osadzie na stałe.', yes: 'Ugość ich', cost: { food: 8 }, ok: s => s.settlers.length + 2 <= housingOf(s) },
+  smith: { t: 'Wędrowny kowal', d: 'Kowal w drodze oferuje 2 narzędzia.', yes: 'Kup narzędzia', cost: { coin: 3 }, ok: s => stock(s, 'coin') > 0 },
+  mason: { t: 'Kamieniarz', d: 'Wędrowny kamieniarz odda 12 kamieni w zamian za deski.', yes: 'Wymień', cost: { plank: 6 } },
+  feast: { t: 'Święto plonów', d: 'Osadnicy chcą urządzić święto. Przez 3 minuty będą chodzić szybciej, a nowi przybędą częściej.', yes: 'Urządź święto', cost: { food: 15 } },
+};
+const LUCK = ['harvest', 'find', 'driftwood'];
+function updateEvents(state, ev) {
+  if (state.event) {
+    if (state.time >= state.event.until) { state.event = null; state.eventAt = state.time + 200; }
+    return;
+  }
+  if (state.eventAt == null) state.eventAt = state.time + 240;
+  if (state.time < state.eventAt) return;
+  const ids = [...Object.keys(EVENTS).filter(id => !EVENTS[id].ok || EVENTS[id].ok(state)), ...LUCK.filter(id => id !== 'harvest' || (seasonOf(state) !== 3 && state.field.some(v => v > 0 && v < 100)))];
+  const id = ids[Math.floor(rnd(state) * ids.length)], hq = hqOf(state);
+  if (EVENTS[id]) { state.event = { id, until: state.time + 150 }; ev.push({ k: 'event', id }); return; }
+  state.eventAt = state.time + 240;
+  if (id === 'harvest') for (let i = 0; i < N; i++) { if (state.field[i] > 0) state.field[i] = Math.min(100, state.field[i] + 40); }
+  else if (id === 'find') hq.out.gold = (hq.out.gold || 0) + 3;
+  else hq.out.log = (hq.out.log || 0) + 8;
+  ev.push({ k: 'luck', id });
+}
+export const canAcceptEvent = (state) => !!state.event && Object.entries(EVENTS[state.event.id].cost).every(([g, n]) => freeStock(state, g) >= n);
+/** Rozstrzyga bieżące wydarzenie: przyjęcie (jeśli stać) albo odmowę. */
+export function resolveEvent(state, accept) {
+  if (!state.event || (accept && !canAcceptEvent(state))) return false;
+  const id = state.event.id, hq = hqOf(state);
+  state.event = null; state.eventAt = state.time + 240;
+  if (!accept) return true;
+  for (const [g, n] of Object.entries(EVENTS[id].cost)) for (let i = 0; i < n; i++) takeStock(state, g);
+  if (id === 'wanderers') for (let i = 0; i < 2 && state.settlers.length < housingOf(state); i++) addSettler(state, hq.x + 0.5, hq.y + 0.5);
+  else if (id === 'smith') hq.out.tool = (hq.out.tool || 0) + 2;
+  else if (id === 'mason') hq.out.stone = (hq.out.stone || 0) + 12;
+  else if (id === 'feast') state.cheer = Math.max(state.cheer || 0, state.time) + 180;
+  return true;
+}
 function updateTrips(state, ev) {
   for (const b of state.buildings) {
     if (!b.trip || state.time < b.trip) continue;
@@ -563,7 +601,7 @@ function updateWork(state, s, dt) {
     b.st = 'ok'; t.ph = 'go'; t.tile = job.tile; t.act = job.act; t.kind = job.kind; s.path = path; s.inside = false;
   } else if (t.ph === 'proc') {
     t.w -= dt;
-    if (B[b.type].cheer) state.cheer = state.time + 1;
+    if (B[b.type].cheer) state.cheer = Math.max(state.cheer || 0, state.time + 1);
     if (t.w <= 0) { const pr = B[b.type].proc; b.inp[pr.in]--; if (pr.out) b.out[pr.out] = (b.out[pr.out] || 0) + pr.n; t.ph = 'idle'; t.w = 0.3; }
   } else if (t.ph === 'go') {
     if (step(state, s, dt)) { t.ph = 'act'; t.w = ACT_TIME[t.act] * speedOf(b) * (t.act === 'fish' && seasonOf(state) === 3 ? 1.6 : 1); }
@@ -735,6 +773,7 @@ function everySecond(state, ev) {
   }
   updateOrders(state, ev);
   updateTrips(state, ev);
+  updateEvents(state, ev);
   // las sam się powoli rozrasta (zimą nie)
   for (let k = 0; k < (se === 3 ? 0 : 12); k++) {
     const x = 1 + Math.floor(rnd(state) * (W - 2)), y = 1 + Math.floor(rnd(state) * (H - 2)), i = idx(x, y);

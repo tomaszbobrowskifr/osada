@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { setPaused, startUpgrade, stock, trade, canTrade, MAP_SIZES, seasonOf, canFillOrder, fillOrder, planRoad, canSendTrip, sendTrip, bridgeCost, charmOf, newGame, tick, place, canPlace, placeRoad, removeAt, serialize, deserialize, hqOf, housingOf, idx, W, H, findPath } from '../js/sim.js';
+import { setPaused, startUpgrade, stock, trade, canTrade, MAP_SIZES, seasonOf, canFillOrder, fillOrder, planRoad, EVENTS, canAcceptEvent, resolveEvent, canSendTrip, sendTrip, bridgeCost, charmOf, newGame, tick, place, canPlace, placeRoad, removeAt, serialize, deserialize, hqOf, housingOf, idx, W, H, findPath } from '../js/sim.js';
 
 const DT = 1 / 30;
 const run = (s, seconds, ev = []) => { for (let i = 0; i < seconds * 30; i++) tick(s, DT, ev); return ev; };
@@ -413,4 +413,27 @@ test('przystań: tylko przy wodzie, wyprawa kosztuje i wraca z ładunkiem', () =
   const ev = run(s, 125);
   const e = ev.find(e => e.k === 'trip');
   assert.ok(e && e.n > 0 && !p.trip && s.trips === 1);
+});
+
+test('wydarzenia: pojawiają się, dają się przyjąć lub odrzucić i wygasają', () => {
+  const { s, cx, cy, put } = setup(31);
+  const hq = hqOf(s); Object.assign(hq.out, { plank: 100, stone: 100, food: 5000, coin: 0 });
+  put('house', cx + 2, cy + 2); put('house', cx - 2, cy + 2); put('house', cx, cy + 3);
+  const seen = new Set(), luck = new Set();
+  let expired = 0;
+  for (let k = 0; k < 400 && (seen.size < 3 || !luck.size || !expired); k++) {
+    const ev = run(s, 30);
+    for (const e of ev) if (e.k === 'luck') luck.add(e.id);
+    if (!s.event) continue;
+    const id = s.event.id; seen.add(id);
+    assert.ok(EVENTS[id]);
+    if (id === 'smith') { assert.equal(canAcceptEvent(s), false); hq.out.coin = 3; const t = stock(s, 'tool'); assert.ok(resolveEvent(s, true)); assert.equal(stock(s, 'tool'), t + 2); assert.equal(stock(s, 'coin'), 0); hq.out.coin = 1; }
+    else if (id === 'wanderers') { const p = s.settlers.length, f = stock(s, 'food'); assert.ok(resolveEvent(s, true)); assert.equal(s.settlers.length, p + 2); assert.equal(stock(s, 'food'), f - 8); }
+    else if (id === 'feast') { assert.ok(resolveEvent(s, true)); assert.ok(s.cheer >= s.time + 179); }
+    else if (seen.size % 2) { const st = stock(s, 'stone'); assert.ok(resolveEvent(s, false)); assert.equal(stock(s, 'stone'), st); }
+    else { run(s, 160); assert.equal(s.event, null); expired++; }
+    assert.equal(s.event, null);
+  }
+  assert.ok(seen.size >= 3 && luck.size >= 1, `wydarzenia: ${[...seen]}, szczęście: ${[...luck]}`);
+  deserialize(serialize(s));
 });

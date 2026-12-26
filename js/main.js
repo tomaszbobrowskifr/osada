@@ -50,7 +50,14 @@ function refreshHud() {
   const goal = $('goal');
   if (g) { if (goal.dataset.t !== g.t) { goal.dataset.t = g.t; goal.replaceChildren(el('small', null, 'Cel'), g.t); } }
   else if (goal.dataset.t !== '') { goal.dataset.t = ''; goal.replaceChildren(); }
-  $('season').textContent = sim.SEASONS[sim.seasonOf(state)];
+  $('season').textContent = `${sim.SEASONS[sim.seasonOf(state)]}\nrok ${Math.floor(state.time / 600) + 1}`;
+  const evn = state.event, ech = $('event');
+  ech.hidden = !evn;
+  if (evn) {
+    const left = Math.max(0, Math.ceil(evn.until - state.time));
+    if (ech.dataset.sig !== evn.id) { ech.dataset.sig = evn.id; ech.replaceChildren(sim.EVENTS[evn.id].t, el('small')); }
+    ech.lastChild.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+  }
   const o2 = state.order, chip = $('order');
   chip.hidden = !o2;
   if (o2) {
@@ -159,6 +166,8 @@ function handleEvents(ev) {
     if (e.k === 'season') toast(['Nadeszła wiosna: las rośnie szybciej.', 'Nadeszło lato: zboże rośnie szybciej.', 'Nadeszła jesień.', 'Nadeszła zima: pola nie rosną, ryby biorą gorzej.'][e.s], 3500);
     else if (e.k === 'winterSoon') toast('Zbliża się zima. Zadbaj o zapas żywności.', 4000);
     else if (e.k === 'order') toast('Kupcy mają nowe zlecenie.', 3000);
+    else if (e.k === 'event') { sfx('season'); toast(`Wydarzenie: ${sim.EVENTS[e.id].t}. Stuknij niebieską plakietkę pod celem.`, 4500); }
+    else if (e.k === 'luck') { sfx('coin'); toast({ harvest: 'Urodzaj! Zboże na polach podrosło.', find: 'Osadnicy znaleźli 3 bryłki złota.', driftwood: 'Woda wyrzuciła na brzeg 8 pni.' }[e.id], 4000); }
     else if (e.k === 'trip') { sfx('coin'); toast(`Łódź wróciła z wyprawy: ${e.n} × ${GOOD_NAMES[e.g]}.`, 4000); }
     else if (e.k === 'orderGone') toast('Zlecenie kupców wygasło.');
     if (e.k === 'built') toast(`Gotowe: ${B[e.type].name}`);
@@ -382,6 +391,7 @@ function showHelp() {
       <li><b>Przystań:</b> stoi przy wodzie. Za 10 żywności i 4 deski łódź płynie na wyprawę i po 2 minutach przywozi losowy ładunek: kamień, rudę, złoto, monety, narzędzia i inne.</li>
       <li><b>Mosty:</b> drogę można poprowadzić przez wodę. Każde pole mostu kosztuje 2 deski. Most otwiera dostęp do wysp i drugiego brzegu.</li>
       <li><b>Ozdoby:</b> studnia, klomb i pomnik dodają osadzie uroku. Im więcej uroku (do 8), tym częściej przybywają nowi osadnicy.</li>
+      <li><b>Wydarzenia:</b> co kilka minut coś się dzieje: wędrowcy proszą o gościnę, kowal oferuje narzędzia albo po prostu dopisuje szczęście. Propozycje widać na niebieskiej plakietce pod celem; można odmówić.</li>
       <li><b>Zlecenia kupców:</b> gdy stoi targ, kupcy co jakiś czas proszą o partię towaru i płacą monetami. Zlecenie widać pod celem.</li>
       <li><b>Pory roku:</b> zmieniają się co 2,5 minuty. Zimą pola nie rosną, a ryby biorą gorzej, więc zrób zapas żywności.</li>
       <li><b>Minimapa:</b> w prawym górnym rogu. Stuknij ją, żeby przeskoczyć w inne miejsce.</li>
@@ -425,6 +435,18 @@ function showNewGame() {
   modal(el('h2', null, 'Nowa gra'), el('p', null, 'Wybierz wielkość mapy. Obecna osada zostanie zastąpiona, więc w razie czego najpierw wyeksportuj zapis.'), c);
 }
 $('menuBtn').onclick = showMenu;
+function showEvent() {
+  const e = state.event;
+  if (!e) return;
+  const d = sim.EVENTS[e.id], ok = sim.canAcceptEvent(state);
+  const cost = Object.entries(d.cost).map(([g, n]) => `${n} × ${GOOD_NAMES[g]}`).join(', ');
+  const done = { wanderers: 'Wędrowcy zostali w osadzie.', smith: 'Kowal zostawił 2 narzędzia.', mason: 'Kamieniarz zostawił 12 kamieni.', feast: 'Święto trwa! Osadnicy są zadowoleni.' }[e.id];
+  const go = btn(`${d.yes} (${cost})`, () => { if (sim.resolveEvent(state, true)) { sfx('coin'); refreshHud(); closeModal(); toast(done, 3500); } }, ok ? 'yes' : 'off');
+  go.disabled = !ok;
+  const c = el('div', 'col'); c.append(go, btn('Odmów', () => { sim.resolveEvent(state, false); refreshHud(); closeModal(); }, 'ghost'), btn('Zdecyduję później', closeModal, 'ghost'));
+  modal(el('h2', null, d.t), el('p', null, d.d), el('p', null, `Koszt: ${cost}. ${ok ? '' : 'Na razie cię nie stać. '}Propozycja wygasa sama, bez kary.`), c);
+}
+$('event').onclick = showEvent;
 function showOrder() {
   const o = state.order;
   if (!o) return;

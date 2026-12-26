@@ -45,6 +45,9 @@ button { font: inherit; color: inherit; border: 0; cursor: pointer; touch-action
   pointer-events: auto; background: #fff6dce6; border: 1.5px solid var(--gold); border-radius: 10px; padding: 5px 10px;
   font-size: 13px; font-weight: 600; text-align: left; display: flex; align-items: center; gap: 5px;
 }
+#event { pointer-events: auto; background: #e9f1ffea; border: 1.5px solid #3f78a8; border-radius: 10px; padding: 5px 10px; font-size: 13px; font-weight: 600; text-align: left; }
+#event small { font-weight: 700; color: #3f6485; margin-left: 5px; }
+#season { white-space: pre-line; line-height: 1.25; }
 #order.ready { background: var(--gold); border-color: var(--wood); }
 #order canvas { width: 18px; height: 18px; }
 #order small { font-weight: 700; color: #8a6a3b; }
