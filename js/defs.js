@@ -4,7 +4,7 @@ export const GOOD_NAMES = { log: 'pnie', plank: 'deski', stone: 'kamień', food:
 
 // Koszt ulepszenia budynku na poziom 2 (praca o 40% szybsza, dom mieści 7 osób).
 export const UPG_COST = { tool: 3, plank: 4 };
-export const UPG3_COST = { tool: 5, plank: 6, coin: 2 };
+export const UPG3_COST = { tool: 5, plank: 6, coin: 3 };
 // Wynalazki: c to koszt w punktach wiedzy.
 export const TECHS = {
   carts: { n: 'Wozy i taczki', d: 'Osadnicy chodzą o 15% szybciej.', c: 8 },
@@ -36,12 +36,12 @@ export const B = {
   brewery: { size: [2, 1], name: 'Browar', short: 'Browar', cost: { plank: 4, stone: 4 }, worker: true, proc: { in: 'grain', out: 'beer', time: 10, n: 1 }, desc: 'Warzy piwo ze zboża.' },
   tavern: { size: [2, 1], name: 'Karczma', short: 'Karczma', cost: { plank: 6, stone: 4 }, worker: true, cheer: true, proc: { in: 'beer', out: null, time: 40, n: 0 }, desc: 'Dopóki ma piwo, osadnicy chodzą o 20% szybciej, a nowi przybywają częściej.' },
   goldmine: { name: 'Kopalnia złota', short: 'Złoto', cost: { plank: 5, stone: 4, tool: 2 }, radius: 6, worker: true, digs: 'gold', desc: 'Wydobywa złoto ze złóż w okolicy.' },
-  mint: { size: [2, 1], name: 'Mennica', short: 'Mennica', cost: { plank: 4, stone: 6, tool: 2 }, worker: true, proc: { in: 'gold', out: 'coin', time: 12, n: 1 }, desc: 'Bije monety ze złota. Za monety kupisz na targu wszystko.' },
+  mint: { size: [2, 1], name: 'Mennica', short: 'Mennica', cost: { plank: 4, stone: 6, tool: 2 }, worker: true, proc: { in: 'gold', out: 'coin', time: 16, n: 1 }, desc: 'Bije monety ze złota. Za monety kupisz na targu wszystko.' },
   market: { size: [2, 1], name: 'Targ', short: 'Targ', cost: { plank: 5, stone: 3 }, desc: 'Kupcy wymieniają towary: 4 sztuki za 1, narzędzie za 10. Za monetę dostaniesz 1 towar, za 3 monety narzędzie.' },
-  castle: { size: [2, 2], name: 'Zamek', short: 'Zamek', cost: { plank: 15, stone: 25 }, housing: 4, desc: 'Wielka budowla osady. Rozbudowuj ją etapami aż do czwartego.' },
+  castle: { size: [2, 2], name: 'Zamek', short: 'Zamek', cost: { plank: 25, stone: 35, coin: 5 }, housing: 4, desc: 'Wielka budowla osady. Rozbudowuj ją etapami aż do czwartego.' },
   school: { size: [2, 1], name: 'Szkoła', short: 'Szkoła', cost: { plank: 6, stone: 4, tool: 2 }, school: true, desc: 'Gromadzi wiedzę, za którą odkrywasz wynalazki. Do trzech szkół przyspiesza naukę.' },
-  tower: { name: 'Wieża strażnicza', short: 'Wieża', cost: { plank: 4, stone: 5 }, radius: 5, guard: 1, desc: 'Strażnik przepędza rabusiów, którzy wejdą w zasięg. Postaw ją przy magazynie lub składzie.' },
-  barracks: { size: [2, 1], name: 'Koszary', short: 'Koszary', cost: { plank: 6, stone: 6, tool: 3 }, radius: 9, guard: 1.6, desc: 'Zbrojni bronią dużego obszaru i przepędzają rabusiów szybciej niż wieża.' },
+  tower: { name: 'Wieża strażnicza', short: 'Wieża', cost: { plank: 4, stone: 5 }, radius: 5, guard: 2, desc: 'Strażnik przepędza rabusiów, którzy wejdą w zasięg, po jednym naraz. Postaw ją przy magazynie lub składzie; na dużą bandę trzeba kilku wież.' },
+  barracks: { size: [2, 1], name: 'Koszary', short: 'Koszary', cost: { plank: 6, stone: 6, tool: 3 }, radius: 9, guard: 3.2, desc: 'Zbrojni bronią dużego obszaru i przepędzają rabusiów szybciej niż wieża.' },
   well: { name: 'Studnia', short: 'Studnia', cost: { stone: 3 }, charm: 1, desc: 'Ozdoba. Dodaje 1 punkt uroku osady.' },
   garden: { name: 'Klomb', short: 'Klomb', cost: { plank: 1 }, charm: 1, desc: 'Ozdoba. Dodaje 1 punkt uroku osady.' },
   statue: { name: 'Pomnik', short: 'Pomnik', cost: { stone: 6, coin: 2 }, charm: 3, desc: 'Ozdoba za kamień i monety. Dodaje 3 punkty uroku osady.' },
@@ -59,7 +59,7 @@ export const CATS = [
 ];
 
 // Kolejne etapy rozbudowy zamku (z etapu 1 na 2, z 2 na 3, z 3 na 4).
-export const CASTLE_UP = { 1: { plank: 25, stone: 40, tool: 4 }, 2: { plank: 35, stone: 60, tool: 8 }, 3: { plank: 40, stone: 80, tool: 12 } };
+export const CASTLE_UP = { 1: { plank: 30, stone: 50, tool: 5, coin: 8 }, 2: { plank: 40, stone: 70, tool: 9, coin: 14 }, 3: { plank: 50, stone: 90, tool: 14, coin: 22 } };
 export const CASTLE_MAX = 4;
 
 /** Koszt następnego ulepszenia budynku albo null, gdy dalej się nie da. */

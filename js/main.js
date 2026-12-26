@@ -216,13 +216,14 @@ function statusOf(b) {
     const pop = state.settlers.length, cap = sim.housingOf(state);
     const why = pop >= cap ? 'Brak wolnych miejsc: postaw dom, a przybędą nowi.'
       : state.hungry || sim.stock(state, 'food') < 2 ? 'Za mało żywności, nowi osadnicy nie przybywają.'
+      : sim.tooIdle(state) ? 'Zbyt wielu osadników nie ma zajęcia, więc nowi nie przybywają. Postaw warsztaty albo zleć budowę.'
       : 'Nowi osadnicy przybywają co pewien czas.';
     return [`Osadnicy: ${pop} z ${cap} miejsc. ${why}`, false];
   }
   if (b.type === 'house') return [`Mieszka tu do ${(b.lvl === 3 ? 10 : b.lvl === 2 ? 7 : 4) + (b.cf || 0)} osadników. ${b.cf > 0 ? `Wygoda +${b.cf}: ozdoby lub karczma w pobliżu.` : b.cf < 0 ? 'Hałas −1: w pobliżu stoi głośny warsztat.' : 'Ozdoba lub karczma w pobliżu doda miejsc (do +2), a głośny warsztat je odbierze.'}`, false];
   if (d.port) { const left = Math.max(0, Math.ceil((b.trip || 0) - state.time)); return [b.trip ? `Łódź na wyprawie, wróci za ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : 'Łódź czeka przy pomoście', false]; }
   if (d.school) return [`Wiedza: ${Math.floor(state.know)} z ${KNOW_MAX}. Stuknij „Nauka”, żeby odkrywać wynalazki.`, false];
-  if (d.guard) return ['Straż czuwa. Przepędza rabusiów w zasięgu.', false];
+  if (d.guard) return ['Straż czuwa. Przepędza rabusiów w zasięgu, po jednym naraz.', false];
   if (d.charm) return [`Ozdoba: +${d.charm} do uroku osady`, false];
   if (b.paused) return ['Praca wstrzymana', false];
   if (!b.worker) return ['Czeka na wolnego osadnika', true];
@@ -417,6 +418,7 @@ function showHelp() {
       <li><b>Przystań:</b> stoi przy wodzie. Za 10 żywności i 4 deski łódź płynie na wyprawę i po 2 minutach przywozi losowy ładunek: kamień, rudę, złoto, monety, narzędzia i inne.</li>
       <li><b>Mosty:</b> drogę można poprowadzić przez wodę. Każde pole mostu kosztuje 2 deski. Most otwiera dostęp do wysp i drugiego brzegu.</li>
       <li><b>Ozdoby:</b> studnia, klomb i pomnik dodają osadzie uroku. Im więcej uroku (do 8), tym częściej przybywają nowi osadnicy.</li>
+      <li><b>Praca i nowi osadnicy:</b> nowi przychodzą, gdy jest wolne miejsce, żywność i praca. Jeśli więcej niż co piąty osadnik nie ma zajęcia, nikt nowy nie przybędzie, dopóki nie postawisz warsztatów albo nie zlecisz budowy.</li>
       <li><b>Rozmiary:</b> większe budynki (magazyn, zamek, tartak, skład, farma, targ, karczma i inne) zajmują 2 pola albo 2 × 2. Budynki postawione przed tą zmianą zostają na jednym polu.</li>
       <li><b>Sąsiedztwo:</b> dom mieści więcej osadników, gdy do 3 pól od niego stoi ozdoba lub karczma (do +2), a mniej, gdy stoi tam głośny warsztat: tartak, kamieniołom, kopalnia, kuźnia, rzeźnia, mennica, koszary. Warsztat do 3 pól od swojego dostawcy (tartak przy drwalu, młyn przy farmie, piekarnia przy młynie, kuźnia przy kopalni itd.) pracuje o 15% szybciej.</li>
       <li><b>Dymki nad budynkami:</b> przekreślona ikona to brak (osadnika albo surowca w zasięgu), pomarańczowa obwódka to czekanie na dostawę, zielona to pełny budynek czekający na odbiór. Stuknij cel u góry, żeby zobaczyć, czego do niego brakuje.</li>
@@ -426,7 +428,7 @@ function showHelp() {
       <li><b>Dzień i noc:</b> pod koniec każdej doby na chwilę zapada zmrok i w oknach zapalają się światła. To tylko ozdoba; noc można wyłączyć w menu.</li>
       <li><b>Szkoła i nauka:</b> szkoła gromadzi wiedzę (do 40 punktów). Stuknij szkołę i „Nauka”, żeby odkryć wynalazek, np. szybszych osadników albo trzeci poziom budynków.</li>
       <li><b>Trzeci poziom:</b> po odkryciu architektury budynki i domy z poziomu 2 można ulepszyć jeszcze raz za 5 narzędzi, 6 desek i 2 monety. Dom mieści wtedy 10 osadników.</li>
-      <li><b>Rabusie:</b> gdy osada ma 12 osadników, co kilka minut przychodzą rabusie. Nikogo nie krzywdzą i niczego nie niszczą: biorą po kilka towarów z magazynu i uciekają. Wieża strażnicza i koszary przepędzają tych, którzy wejdą w zasięg, a odebrany łup wraca. Rabusiów można wyłączyć w menu.</li>
+      <li><b>Rabusie:</b> gdy osada ma 12 osadników, co kilka minut przychodzą rabusie. Nikogo nie krzywdzą i niczego nie niszczą: biorą po kilka towarów z magazynu i uciekają. Wieża strażnicza i koszary przepędzają tych, którzy wejdą w zasięg, a odebrany łup wraca. Każda straż mierzy naraz w jednego rabusia, a banda rośnie razem z osadą, więc większa osada potrzebuje kilku wież. Rabusiów można wyłączyć w menu.</li>
       <li><b>Wydarzenia:</b> co kilka minut coś się dzieje: wędrowcy proszą o gościnę, kowal oferuje narzędzia albo po prostu dopisuje szczęście. Propozycje widać na niebieskiej plakietce pod celem; można odmówić.</li>
       <li><b>Zlecenia kupców:</b> gdy stoi targ, kupcy co jakiś czas proszą o partię towaru i płacą monetami. Zlecenie widać pod celem.</li>
       <li><b>Pory roku:</b> zmieniają się co 2,5 minuty. Zimą pola nie rosną, a ryby biorą gorzej, więc zrób zapas żywności.</li>

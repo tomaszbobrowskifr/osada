@@ -13,6 +13,8 @@ const GOALS_V = 8;
 export const BRIDGE_COST = 2;    // deski za każde pole mostu
 export const CHARM_MAX = 8;      // tyle uroku najbardziej przyspiesza przybywanie osadników
 const wet = (state, i) => state.terrain[i] === 1 && !state.road[i];
+/** Czy zbyt wielu osadników nie ma zajęcia, żeby przybyli następni. */
+export const tooIdle = (state) => (state.idle || 0) > Math.max(4, state.settlers.length * 0.2);
 export const charmOf = (state) => state.buildings.reduce((a, b) => a + (b.built ? B[b.type].charm || 0 : 0), 0);
 const SEASON_LEN = 150;         // sekundy; rok to cztery pory
 export const SEASONS = ['Wiosna', 'Lato', 'Jesień', 'Zima'];
@@ -155,7 +157,7 @@ export function sendTrip(state, b) {
 // ---------- rabusie ----------
 // Napad nikogo nie krzywdzi i niczego nie niszczy: rabusie idą do najbliższego magazynu, biorą po kilka
 // towarów i uciekają. Wieże i koszary przepędzają ich, a odebrany łup wraca do magazynu głównego.
-const RAID_MIN_POP = 12, RAIDER_HP = 5, RAIDER_SPEED = 1.5, RAIDER_LOOT = 4;
+const RAID_MIN_POP = 12, RAIDER_HP = 6, RAIDER_SPEED = 1.5, RAIDER_LOOT = 4;
 export function setPeace(state, on) { state.peace = !!on; if (on) { state.raiders = []; state.raidOn = false; state.raidAt = null; state.raidWarned = false; } }
 function moveAlong(e, sp, dt) {
   let remain = sp * dt;
@@ -177,7 +179,8 @@ export function startRaid(state, ev = []) {
     if (d > best) { best = d; home = i; }
   }
   if (home < 0) return 0;
-  const n = Math.min(6, 2 + Math.floor(state.settlers.length / 15));
+  // większa osada kusi większą bandę; w oblężeniu każda kolejna banda jest o jednego większa
+  const n = Math.min(12, state.scen === 'siege' ? 3 + (state.raids || 0) : 2 + Math.floor(state.settlers.length / 12));
   let made = 0;
   for (let k = 0; k < n; k++) {
     let tb = null, path = null;
@@ -192,12 +195,18 @@ export function startRaid(state, ev = []) {
 function updateRaiders(state, dt, ev) {
   if (!state.raiders.length) return;
   const guards = state.buildings.filter(b => b.built && B[b.type].guard);
+  // każda straż mierzy naraz w jednego, najbliższego rabusia: duża banda wymaga kilku wież
+  for (const g of guards) {
+    let tr = null, td = B[g.type].radius + 0.5;
+    for (const r of state.raiders) {
+      if (r.wait > 0 || r.hp <= 0) continue;
+      const d = Math.hypot(g.x + 0.5 - r.x, g.y + 0.5 - r.y);
+      if (d <= td) { td = d; tr = r; }
+    }
+    if (tr) { tr.hp -= B[g.type].guard * (TECH.guard ? 1.5 : 1) * dt; tr.hitT = state.time; tr.by = g.id; }
+  }
   for (const r of state.raiders) {
     if (r.wait > 0) { r.wait -= dt; continue; }
-    for (const g of guards) {
-      if (Math.hypot(g.x + 0.5 - r.x, g.y + 0.5 - r.y) > B[g.type].radius + 0.5) continue;
-      r.hp -= B[g.type].guard * (TECH.guard ? 1.5 : 1) * dt; r.hitT = state.time; r.by = g.id;
-    }
     if (r.hp <= 0) {   // przepędzony: łup wraca do magazynu
       const hq = hqOf(state);
       for (const g in r.loot) { hq.out[g] = (hq.out[g] || 0) + r.loot[g]; state.raidStolen -= r.loot[g]; }
@@ -989,9 +998,12 @@ function everySecond(state, ev) {
     if (takeStock(state, 'food')) state.hungry = false;
     else { if (!state.hungry) ev.push({ k: 'hungry' }); state.hungry = true; }
   }
+  // nowi przychodzą tylko tam, gdzie jest praca: liczymy osadników bez zajęcia (wygładzone)
+  const idleNow = state.settlers.reduce((a, s) => a + (!s.bid && (!s.task || s.task.k === 'wander') ? 1 : 0), 0);
+  state.idle = state.idle == null ? idleNow : state.idle * 0.95 + idleNow * 0.05;
   if (++state.grow >= GROW_PERIOD - (state.cheer > state.time ? 7 : 0) - Math.min(CHARM_MAX, charmOf(state))) {
     state.grow = 0;
-    if (pop < housingOf(state) && !state.hungry && stock(state, 'food') >= 2) {
+    if (pop < housingOf(state) && !state.hungry && stock(state, 'food') >= 2 && !tooIdle(state)) {
       takeStock(state, 'food');
       addSettler(state, hq.x + 0.5, hq.y + 0.5);
       ev.push({ k: 'born' });

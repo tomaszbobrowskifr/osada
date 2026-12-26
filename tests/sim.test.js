@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { setPaused, startUpgrade, stock, trade, canTrade, MAP_SIZES, seasonOf, canFillOrder, fillOrder, planRoad, tilesOf, SCENARIOS, moveBuilding, canMove, prodRate, research, canResearch, canUpgrade, startRaid, setPeace, EVENTS, canAcceptEvent, resolveEvent, canSendTrip, sendTrip, bridgeCost, charmOf, newGame, tick, place, canPlace, GOALS, placeRoad, removeAt, serialize, deserialize, hqOf, housingOf, idx, W, H, findPath } from '../js/sim.js';
+import { setPaused, startUpgrade, stock, trade, canTrade, MAP_SIZES, seasonOf, canFillOrder, fillOrder, planRoad, tilesOf, tooIdle, SCENARIOS, moveBuilding, canMove, prodRate, research, canResearch, canUpgrade, startRaid, setPeace, EVENTS, canAcceptEvent, resolveEvent, canSendTrip, sendTrip, bridgeCost, charmOf, newGame, tick, place, canPlace, GOALS, placeRoad, removeAt, serialize, deserialize, hqOf, housingOf, idx, W, H, findPath } from '../js/sim.js';
 
 const DT = 1 / 30;
 const run = (s, seconds, ev = []) => { for (let i = 0; i < seconds * 30; i++) tick(s, DT, ev); return ev; };
@@ -152,7 +152,7 @@ test('cele: zaliczone zostają na zawsze, a stary zapis nie traci dawno zrobiony
   assert.ok(!old.done['Postaw przystań i wyślij wyprawę'] && !old.done['Zbuduj zamek']);
   assert.equal(GOALS[old.goal].t, 'Postaw chatę rybaka nad wodą');
   // cel spełniony poza kolejnością też się zalicza
-  put('castle', cx - 3, cy - 3); Object.assign(hq.out, { plank: 100, stone: 100 });
+  put('castle', cx - 3, cy - 3); Object.assign(hq.out, { plank: 100, stone: 100, coin: 10 });
   run(s, 200);
   assert.ok(s.done['Zbuduj zamek']);
 });
@@ -244,7 +244,7 @@ test('targ wymienia 4 sztuki za 1, narzędzie za 10, a bez targu nie ma handlu',
 
 test('zamek: jeden na osadę, cztery etapy, każdy daje miejsca', () => {
   const { s, cx, cy, put } = setup(999);
-  const hq = hqOf(s); Object.assign(hq.out, { plank: 300, stone: 400, tool: 40, food: 500 });
+  const hq = hqOf(s); Object.assign(hq.out, { plank: 300, stone: 400, tool: 40, food: 500, coin: 60 });
   const c = put('castle', cx + 3, cy - 3);
   assert.equal(canPlace(s, 'castle', cx - 3, cy + 3).ok, false);
   run(s, 400);
@@ -602,4 +602,28 @@ test('sąsiedztwo: ozdoby dają domom miejsca, hałas je odbiera, dostawca przys
   for (let i = 0; i < s.terrain.length && !far; i++) { const fx = i % W, fy = (i / W) | 0; if (Math.abs(fx - wc.x) > 7 && canPlace(s, 'sawmill', fx, fy).ok && Math.hypot(fx - cx, fy - cy) < 12) far = place(s, 'sawmill', fx, fy); }
   run(s, 200);
   assert.equal(near2.syn, true); assert.equal(far.syn, false);
+});
+
+test('balans: bez pracy nowi nie przychodzą, a straż mierzy w jednego rabusia naraz', () => {
+  const { s, cx, cy } = setup(73);
+  const hq = hqOf(s); Object.assign(hq.out, { plank: 200, stone: 200, food: 900 });
+  for (let k = 0; k < 4; k++) place(s, 'house', ...near(s, cx - 4 + k * 3, cy + 4));
+  run(s, 600);
+  assert.ok(tooIdle(s), 'sami tragarze bez zajęcia');
+  const stalled = s.settlers.length;
+  assert.ok(stalled < housingOf(s), 'miejsca są, ale nikt nie przychodzi');
+  run(s, 200); assert.equal(s.settlers.length, stalled);
+  for (const [t, dx] of [['woodcutter', -6], ['sawmill', -3], ['quarry', 5], ['forester', -8], ['fisher', 8], ['farm', 0]]) place(s, t, ...near(s, cx + dx, cy - 4, t));
+  run(s, 600);
+  assert.ok(s.settlers.length > stalled, 'praca przyciąga nowych');
+  // jedna wieża nie zatrzyma całej bandy naraz
+  const t = place(s, 'tower', ...near(s, cx + 2, cy + 2, 'tower'));
+  run(s, 200); assert.ok(t.built);
+  s.raiders = [0, 1, 2].map(k => ({ id: 900 + k, x: t.x + 1.5, y: t.y + 0.5 + k * 0.3, path: [], hp: 6, st: 'in', loot: {}, home: 0, tb: hq.id, face: 1, wait: 99, hitT: -9, by: 0 }));
+  for (const r of s.raiders) r.wait = 0;
+  s.raidOn = true; s.peace = false;
+  const band = s.raiders.slice(), before = band.map(r => r.hp);
+  tick(s, 1 / 30);
+  const hit = band.filter((r, k) => r.hp < before[k]).length;
+  assert.equal(hit, 1);
 });
