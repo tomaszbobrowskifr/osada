@@ -1,6 +1,6 @@
 // Rysowanie świata na canvasie. Cała grafika powstaje w kodzie.
 import { W, H, idx, inMap, hash2, getB } from './sim.js';
-import { B, UPG_COST } from './defs.js';
+import { B, upgCostOf } from './defs.js';
 
 export const T = 32;
 const GRASS = ['#84b65c', '#81b35a', '#87b95f', '#7eb057'];
@@ -70,7 +70,7 @@ function door(ctx, x, w = 5, h = 8, c = '#5a3a1c') { ctx.fillStyle = c; ctx.fill
 function win(ctx, x, y) { ctx.fillStyle = '#ffe9a8'; ctx.fillRect(x - 2, y - 2, 4, 4); ctx.strokeStyle = OUT; ctx.strokeRect(x - 2, y - 2, 4, 4); }
 
 /** Rysuje budynek; (cx, by) to środek podstawy, u = rozmiar pola. */
-export function drawBuilding(ctx, type, cx, by, u, t = 0) {
+export function drawBuilding(ctx, type, cx, by, u, t = 0, lvl = 1) {
   ctx.save(); ctx.translate(cx, by); ctx.scale(u / 32, u / 32);
   ell(ctx, 0, 0, 15, 4.5, 'rgba(0,0,0,.22)');
   switch (type) {
@@ -161,6 +161,27 @@ export function drawBuilding(ctx, type, cx, by, u, t = 0) {
       ctx.fillStyle = '#5a3a1c'; ctx.fillRect(-5, -9, 10, 9);
       ctx.fillStyle = '#e8c07a'; ctx.strokeStyle = OUT; ctx.fillRect(9, -5, 5, 5); ctx.strokeRect(9, -5, 5, 5); ctx.fillRect(14, -4, 4, 4); ctx.strokeRect(14, -4, 4, 4);
       break;
+    case 'market':
+      ctx.fillStyle = '#8a5a2b'; ctx.fillRect(-12, -14, 1.8, 14); ctx.fillRect(10.2, -14, 1.8, 14);
+      ctx.fillStyle = '#c9a66b'; ctx.fillRect(-12, -6, 24, 6); ctx.strokeStyle = OUT; ctx.lineWidth = 1; ctx.strokeRect(-12, -6, 24, 6);
+      for (let i = 0; i < 6; i++) poly(ctx, [-14 + i * 4.67, -14, -14 + (i + 1) * 4.67, -14, -13 + (i + 1) * 4.67 - 1, -19, -13 + i * 4.67 + 1, -19], i % 2 ? '#f4efe2' : '#b5483a', OUT);
+      ell(ctx, -6, -7.5, 2.2, 2, '#d9772b'); ell(ctx, -1, -7.5, 2.2, 2, '#f0c53a'); ell(ctx, 5, -7.5, 2.6, 2, '#6fb04a');
+      break;
+    case 'castle': {
+      const wall = '#b9b3a8', dark = '#8d877d', roof = '#4a5f8a';
+      const tower = (x, w, h, flag) => {
+        ctx.fillStyle = wall; ctx.fillRect(x - w / 2, -h, w, h); ctx.strokeStyle = OUT; ctx.lineWidth = 1; ctx.strokeRect(x - w / 2, -h, w, h);
+        for (let k = 0; k < 3; k++) { ctx.fillStyle = wall; ctx.fillRect(x - w / 2 - 1 + k * (w + 2 - 3) / 2, -h - 3, 3, 3); ctx.strokeRect(x - w / 2 - 1 + k * (w + 2 - 3) / 2, -h - 3, 3, 3); }
+        ctx.fillStyle = '#3b2a16'; ctx.fillRect(x - 1, -h + 4, 2, 4);
+        if (flag) { poly(ctx, [x - w / 2 - 1, -h - 3, x, -h - 12, x + w / 2 + 1, -h - 3], roof, OUT); ctx.beginPath(); ctx.moveTo(x, -h - 12); ctx.lineTo(x, -h - 19); ctx.stroke(); poly(ctx, [x, -h - 19, x + 6, -h - 17 + Math.sin(t * 3 + x), x, -h - 15], '#f2c230', OUT); }
+      };
+      if (lvl >= 3) { tower(-15, 8, 20 + (lvl >= 4 ? 5 : 0), lvl >= 4); tower(15, 8, 20 + (lvl >= 4 ? 5 : 0), lvl >= 4); }
+      ctx.fillStyle = dark; ctx.fillRect(-14, -12, 28, 12); ctx.strokeStyle = OUT; ctx.lineWidth = 1; ctx.strokeRect(-14, -12, 28, 12);
+      for (let k = 0; k < 6; k++) { ctx.fillStyle = dark; ctx.fillRect(-14 + k * 5, -15, 3, 3); ctx.strokeRect(-14 + k * 5, -15, 3, 3); }
+      tower(0, 12, lvl >= 2 ? 26 : 17, lvl >= 2);
+      ctx.fillStyle = '#3b2a16'; ctx.beginPath(); ctx.moveTo(-3.5, 0); ctx.lineTo(-3.5, -6); ctx.arc(0, -6, 3.5, 3.1416, 0); ctx.lineTo(3.5, 0); ctx.fill();
+      break;
+    }
     case 'house':
       ctx.fillStyle = '#8c6a4a'; ctx.fillRect(4, -22, 4, 8); ctx.strokeStyle = OUT; ctx.strokeRect(4, -22, 4, 8);
       box(ctx, 18, 11, '#f0e2c0', 10, '#d07a35');
@@ -348,17 +369,18 @@ export function render(ctx, state, cam, vw, vh, ui, now) {
       else if (bld[i]) {
         const b = getB(state, bld[i]), cx = x * T + T / 2, by = y * T + T - 4;
         if (!b) continue;
-        if (b.built) drawBuilding(ctx, b.type, cx, by, T, t); else drawSite(ctx, b, cx, by);
-        if (b.lvl === 2) {
+        if (b.built) drawBuilding(ctx, b.type, cx, by, b.type === 'castle' ? T * 1.3 : T, t, b.lvl || 1); else drawSite(ctx, b, cx, by);
+        if (b.lvl === 2 && b.type !== 'castle') {
           ctx.fillStyle = '#f2c230'; ctx.strokeStyle = OUT; ctx.lineWidth = 0.8; ctx.beginPath();
           for (let k = 0; k < 10; k++) { const a = -1.5708 + k * 0.6283, r = k % 2 ? 2 : 4.5; ctx.lineTo(cx + 11 + Math.cos(a) * r, by - 25 + Math.sin(a) * r); }
           ctx.closePath(); ctx.fill(); ctx.stroke();
         }
         if (b.upg) {
           let need = 0, got = 0;
-          for (const g in UPG_COST) { need += UPG_COST[g]; got += Math.min(UPG_COST[g], b.del[g] || 0); }
+          const uc = upgCostOf(b) || {};
+          for (const g in uc) { need += uc[g]; got += Math.min(uc[g], b.del[g] || 0); }
           ctx.fillStyle = 'rgba(59,42,22,.75)'; ctx.fillRect(cx - 12, by - 33, 24, 4);
-          ctx.fillStyle = '#7fd36a'; ctx.fillRect(cx - 11, by - 32, 22 * ((got / need) * 0.5 + b.prog * 0.5), 2);
+          ctx.fillStyle = '#7fd36a'; ctx.fillRect(cx - 11, by - 32, 22 * ((need ? got / need : 1) * 0.5 + b.prog * 0.5), 2);
         }
         if (b.built && B[b.type].worker && !b.paused && (!b.worker || b.st === 'nores')) marks.push([cx, by - 34, b.worker ? '#d9534f' : '#e0a020']);
       }

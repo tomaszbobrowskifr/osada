@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { setPaused, startUpgrade, stock, newGame, tick, place, canPlace, placeRoad, removeAt, serialize, deserialize, hqOf, housingOf, idx, W, H, findPath } from '../js/sim.js';
+import { setPaused, startUpgrade, stock, trade, canTrade, MAP_SIZES, newGame, tick, place, canPlace, placeRoad, removeAt, serialize, deserialize, hqOf, housingOf, idx, W, H, findPath } from '../js/sim.js';
 
 const DT = 1 / 30;
 const run = (s, seconds, ev = []) => { for (let i = 0; i < seconds * 30; i++) tick(s, DT, ev); return ev; };
@@ -208,4 +208,55 @@ test('stary zapis bez rudy dostaje złoża na wolnej trawie', () => {
   assert.ok(n >= 3, 'złoża: ' + n);
   for (let i = 0; i < old.ore.length; i++) if (old.ore[i]) assert.ok(!old.bld[i] && !old.road[i] && !old.tree[i] && !old.rock[i] && old.terrain[i] === 0 && old._reach[i]);
   run(old, 10);
+});
+
+test('targ wymienia 4 sztuki za 1, narzędzie za 10, a bez targu nie ma handlu', () => {
+  const { s, cx, cy, put } = setup(321);
+  const hq = hqOf(s); hq.out.stone = 30; hq.out.plank = 20;
+  assert.equal(canTrade(s, 'stone', 'food'), false);
+  const m = put('market', cx + 2, cy + 2);
+  run(s, 120);
+  assert.ok(m.built);
+  const stone = stock(s, 'stone'), food = stock(s, 'food');
+  assert.ok(trade(s, 'stone', 'food'));
+  assert.equal(stock(s, 'stone'), stone - 4); assert.equal(stock(s, 'food'), food + 1);
+  assert.ok(trade(s, 'stone', 'tool'));
+  assert.equal(stock(s, 'stone'), stone - 14); assert.equal(stock(s, 'tool'), 1);
+  assert.equal(trade(s, 'tool', 'food'), false);
+  assert.equal(trade(s, 'stone', 'stone'), false);
+  assert.equal(trade(s, 'ore', 'food'), false, 'nie ma czym płacić');
+});
+
+test('zamek: jeden na osadę, cztery etapy, każdy daje miejsca', () => {
+  const { s, cx, cy, put } = setup(999);
+  const hq = hqOf(s); Object.assign(hq.out, { plank: 300, stone: 400, tool: 40, food: 500 });
+  const c = put('castle', cx + 3, cy - 3);
+  assert.equal(canPlace(s, 'castle', cx - 3, cy + 3).ok, false);
+  run(s, 400);
+  assert.ok(c.built, 'zamek stoi');
+  const h1 = housingOf(s);
+  for (let lvl = 2; lvl <= 4; lvl++) {
+    assert.ok(startUpgrade(s, c), 'etap ' + lvl);
+    run(s, 900);
+    assert.equal(c.lvl, lvl);
+    assert.equal(housingOf(s), h1 + 4 * (lvl - 1));
+  }
+  assert.equal(startUpgrade(s, c), false, 'po czwartym etapie koniec');
+  run(s, 5);
+  assert.equal(s.goal >= 0, true);
+});
+
+test('większe mapy: nowa gra, zapis i wczytanie zachowują rozmiar', () => {
+  for (const size of MAP_SIZES) {
+    const s = newGame(4321, size);
+    assert.equal(s.terrain.length, size * size);
+    assert.equal(hqOf(s).x, size >> 1);
+    place(s, 'woodcutter', hqOf(s).x - 4, hqOf(s).y);
+    run(s, 60);
+    const copy = deserialize(serialize(s));
+    assert.equal(copy.w, size);
+    run(s, 30); run(copy, 30);
+    assert.equal(serialize(copy), serialize(s));
+  }
+  newGame(1, 48);
 });

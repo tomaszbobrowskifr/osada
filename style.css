@@ -38,13 +38,25 @@ button { font: inherit; color: inherit; border: 0; cursor: pointer; touch-action
 #top button:active { background: #7a5a34; }
 
 #goal {
-  position: absolute; left: calc(var(--sl) + 8px); top: calc(var(--st) + 56px); max-width: 72%;
+  position: absolute; left: calc(var(--sl) + 8px); top: calc(var(--st) + 56px); max-width: calc(100% - 116px - var(--sl) - var(--sr));
   background: #f3e6c8e6; border: 1.5px solid var(--wood2); border-radius: 10px; padding: 5px 10px;
   font-size: 13px; font-weight: 600; pointer-events: none;
 }
 #goal small { display: block; font-weight: 700; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: #8a6a3b; }
 #goal:empty { display: none; }
 
+#mini {
+  position: absolute; right: calc(var(--sr) + 8px); top: calc(var(--st) + 56px); width: 84px; height: 84px;
+  border: 2px solid var(--wood); border-radius: 8px; image-rendering: pixelated; background: #4f93c4; touch-action: none;
+  box-shadow: 0 2px 8px #0005;
+}
+.pick { display: flex; flex-wrap: wrap; gap: 6px; }
+.sheet .pick button { flex: 0 0 auto; width: 46px; padding: 5px 0 3px; background: var(--paper2); color: var(--wood); display: flex; flex-direction: column; align-items: center; border: 2px solid transparent; }
+.sheet .pick button.on { border-color: var(--wood); background: #fff6dc; }
+.pick canvas { width: 24px; height: 24px; }
+.pick small { font-size: 11px; font-weight: 700; }
+.sheet button.yes { background: #3f7a3a; }
+.sheet button.off { background: #b9ad92; }
 #toast {
   position: absolute; left: 50%; top: calc(var(--st) + 110px); transform: translateX(-50%);
   background: var(--wood); color: var(--paper); padding: 9px 16px; border-radius: 20px; font-size: 14px; font-weight: 600;

@@ -1,6 +1,6 @@
 // Pętla gry, sterowanie dotykiem, interfejs i zapis.
 import * as sim from './sim.js';
-import { B, BUILD_ORDER, GOODS, GOOD_NAMES, UPG_COST } from './defs.js';
+import { B, BUILD_ORDER, GOODS, GOOD_NAMES, upgCostOf, tradeCost, CASTLE_MAX } from './defs.js';
 import { render, drawBuilding, drawGood, T } from './render.js';
 
 const SAVE_KEY = 'osada.save.v1';
@@ -67,7 +67,7 @@ addTool('road', 'Droga', (c) => {
   c.fillStyle = '#9c7d4c'; c.beginPath(); c.roundRect(4, 13, 38, 16, 8); c.fill();
   c.fillStyle = '#d3b27a'; c.beginPath(); c.roundRect(5.5, 14.5, 35, 13, 6.5); c.fill();
 });
-for (const t of BUILD_ORDER) addTool(t, B[t].short, (c) => drawBuilding(c, t, 23, 37, 32), B[t].cost);
+for (const t of BUILD_ORDER) addTool(t, B[t].short, (c) => drawBuilding(c, t, 23, 37, t === 'castle' ? 26 : 32, 0, t === 'castle' ? 4 : 1), B[t].cost);
 addTool('remove', 'Wyburz', (c) => {
   c.strokeStyle = '#b5483a'; c.lineWidth = 5; c.lineCap = 'round';
   c.beginPath(); c.moveTo(14, 11); c.lineTo(32, 29); c.moveTo(32, 11); c.lineTo(14, 29); c.stroke();
@@ -110,7 +110,7 @@ function toast(msg, ms = 2200) {
 function handleEvents(ev) {
   for (const e of ev) {
     if (e.k === 'built') toast(`Gotowe: ${B[e.type].name}`);
-    else if (e.k === 'upgraded') toast(`Ulepszono: ${B[e.type].name}`);
+    else if (e.k === 'upgraded') toast(e.type !== 'castle' ? `Ulepszono: ${B[e.type].name}` : e.lvl >= CASTLE_MAX ? 'Zamek ukończony! Osada stała się grodem.' : `Zamek: ukończono etap ${e.lvl} z ${CASTLE_MAX}`, 4000);
     else if (e.k === 'hungry') toast('Brakuje żywności! Osadnicy pracują wolniej.', 3500);
     else if (e.k === 'goal') toast(e.last ? 'Wszystkie cele osiągnięte. Osada kwitnie!' : `Cel osiągnięty: ${e.t}`, 3500);
   }
@@ -126,10 +126,12 @@ function statusOf(b) {
     return ['Budowa: czeka na budowniczego', false];
   }
   if (b.upg) {
-    const miss = Object.entries(UPG_COST).filter(([g, n]) => (b.del[g] || 0) < n).map(([g, n]) => `${GOOD_NAMES[g]} ${b.del[g] || 0}/${n}`);
+    const miss = Object.entries(upgCostOf(b) || {}).filter(([g, n]) => (b.del[g] || 0) < n).map(([g, n]) => `${GOOD_NAMES[g]} ${b.del[g] || 0}/${n}`);
     return [miss.length ? `Ulepszanie: czeka na ${miss.join(', ')}` : b.prog > 0 ? `Ulepszanie trwa (${Math.round(b.prog * 100)}%)` : 'Ulepszanie: czeka na budowniczego', false];
   }
   if (b.type === 'store') return ['Przyjmuje towary', false];
+  if (b.type === 'market') return ['Kupcy czekają na wymianę', false];
+  if (b.type === 'castle') return [`Etap ${b.lvl || 1} z ${CASTLE_MAX}. Mieszka tu do ${4 * (b.lvl || 1)} osadników.`, false];
   if (b.type === 'hq') {
     const pop = state.settlers.length, cap = sim.housingOf(state);
     const why = pop >= cap ? 'Brak wolnych miejsc: postaw dom, a przybędą nowi.'
@@ -161,8 +163,8 @@ function refreshInfo(rebuild) {
   if (!rebuild && info.dataset.sig === sig) return;
   info.dataset.sig = sig;
   const st = el('p', 'st' + (warn ? ' warn' : ''), text);
-  const kids = [el('h3', null, B[b.type].name + (b.lvl === 2 ? ' (poziom 2)' : '')), el('p', null, B[b.type].desc), st];
-  if (b.built && b.type !== 'house') {
+  const kids = [el('h3', null, B[b.type].name + (b.lvl === 2 && b.type !== 'castle' ? ' (poziom 2)' : '')), el('p', null, B[b.type].desc), st];
+  if (b.built && b.type !== 'house' && b.type !== 'castle' && b.type !== 'market') {
     const row = el('div', 'stock');
     for (const g of GOODS) if (stock[g] > 0 || (B[b.type].store && g in stock)) { const s = el('span'); s.append(goodIcon(g, 18), String(stock[g])); row.append(s); }
     if (row.children.length) kids.push(row);
@@ -178,10 +180,12 @@ function refreshInfo(rebuild) {
     p.onclick = () => { sim.setPaused(state, b, !b.paused); refreshInfo(true); };
     row.append(p);
   }
+  if (b.built && b.type === 'market') { const tr = el('button', 'up', 'Handluj'); tr.onclick = () => showTrade(); row.append(tr); }
   if (sim.canUpgrade(b)) {
     const u = el('button', 'up');
-    u.append('Ulepsz ');
-    for (const g in UPG_COST) u.append(String(UPG_COST[g]), goodIcon(g, 16));
+    const uc = upgCostOf(b);
+    u.append(b.type === 'castle' ? 'Rozbuduj ' : 'Ulepsz ');
+    for (const g in uc) u.append(String(uc[g]), goodIcon(g, 16));
     u.onclick = () => { sim.startUpgrade(state, b); refreshInfo(true); };
     row.append(u);
   }
@@ -307,6 +311,9 @@ function showHelp() {
       <li><b>Ludzie:</b> nowi osadnicy sami przybywają do magazynu, gdy w domach jest wolne miejsce i nie brakuje żywności. Każdy budynek produkcyjny potrzebuje jednego pracownika, reszta nosi towary.</li>
       <li><b>Ruda i narzędzia:</b> kopalnia wydobywa rudę ze złóż (ciemne skały z rudymi plamkami), kuźnia robi z niej narzędzia. Narzędziami ulepszysz budynek: stuknij go i wybierz „Ulepsz”. Ulepszony pracuje szybciej, a dom mieści 7 osób.</li>
       <li><b>Skład:</b> dodatkowy magazyn. Postaw go daleko od głównego, a tragarze będą mieli bliżej.</li>
+      <li><b>Targ:</b> wymienia nadwyżki: 4 sztuki dowolnego towaru za 1 inną, narzędzie za 10.</li>
+      <li><b>Zamek:</b> wielka budowla na koniec. Stawiasz go raz i rozbudowujesz w czterech etapach.</li>
+      <li><b>Minimapa:</b> w prawym górnym rogu. Stuknij ją, żeby przeskoczyć w inne miejsce.</li>
       <li><b>Zapasy:</b> stuknij pasek u góry, żeby zobaczyć wszystkie towary.</li>
       <li><b>Brakuje rąk do pracy?</b> Stuknij budynek i wybierz „Wstrzymaj”, a jego pracownik zacznie nosić towary. Żółty wykrzyknik znaczy, że budynek czeka na pracownika.</li>
       <li><b>Czerwony wykrzyknik</b> nad budynkiem oznacza kłopot. Stuknij budynek, żeby zobaczyć jaki.</li>
@@ -330,13 +337,20 @@ function showMenu() {
     btn('Jak grać', showHelp),
     btn('Eksportuj zapis do pliku', exportSave),
     btn('Wczytaj zapis z pliku', () => $('file').click()),
-    btn('Nowa gra', () => {
-      if (!confirm('Zacząć nową grę? Obecna osada zostanie usunięta.')) return;
-      start(sim.newGame()); save(); closeModal(); toast('Nowa osada założona');
-    }, 'danger'),
+    btn('Nowa gra', showNewGame, 'danger'),
     btn('Wróć do gry', closeModal, 'ghost'),
   );
   modal(el('h2', null, 'Osada'), el('p', null, 'Prędkość gry'), sp, c);
+}
+function showNewGame() {
+  const c = el('div', 'col');
+  const names = ['Mała mapa', 'Średnia mapa', 'Duża mapa'];
+  sim.MAP_SIZES.forEach((size, i) => c.append(btn(`${names[i]} (${size} × ${size})`, () => {
+    if (!confirm('Zacząć nową grę? Obecna osada zostanie usunięta.')) return;
+    start(sim.newGame(undefined, size)); save(); closeModal(); toast('Nowa osada założona');
+  })));
+  c.append(btn('Wróć', showMenu, 'ghost'));
+  modal(el('h2', null, 'Nowa gra'), el('p', null, 'Wybierz wielkość mapy. Obecna osada zostanie zastąpiona, więc w razie czego najpierw wyeksportuj zapis.'), c);
 }
 $('menuBtn').onclick = showMenu;
 function showStock() {
@@ -346,6 +360,62 @@ function showStock() {
   modal(el('h2', null, 'Zapasy'), el('p', null, 'Łącznie we wszystkich magazynach.'), list, c);
 }
 $('res').onclick = showStock;
+
+// ---------- handel na targu ----------
+const tradeSel = { give: 'stone', get: 'plank' };
+function showTrade() {
+  const picker = (key, skip) => {
+    const row = el('div', 'pick');
+    for (const g of GOODS) {
+      if (g === skip) continue;
+      const b = el('button', tradeSel[key] === g ? 'on' : null);
+      b.append(goodIcon(g, 24), el('small', null, String(sim.stock(state, g))));
+      b.onclick = () => { tradeSel[key] = g; showTrade(); };
+      row.append(b);
+    }
+    return row;
+  };
+  const { give, get } = tradeSel, n = tradeCost(get);
+  const ok = sim.canTrade(state, give, get);
+  const go = btn(`Wymień ${n} × ${GOOD_NAMES[give]} na 1 × ${GOOD_NAMES[get]}`, () => { if (sim.trade(state, give, get)) { refreshHud(); showTrade(); } }, ok ? 'yes' : 'off');
+  go.disabled = !ok;
+  const c = el('div', 'col'); c.append(go, btn('Zamknij', closeModal, 'ghost'));
+  modal(el('h2', null, 'Targ'), el('p', null, 'Oddaję:'), picker('give', 'tool'), el('p', null, 'Dostaję:'), picker('get'),
+    el('p', null, give === get ? 'Wybierz dwa różne towary.' : ok ? 'Liczby pod ikonami to Twoje zapasy.' : `Za mało: potrzeba ${n} × ${GOOD_NAMES[give]}.`), c);
+}
+
+// ---------- minimapa ----------
+const mini = $('mini'), mctx = mini.getContext('2d');
+let miniImg = null;
+function drawMini() {
+  const w = sim.W, h = sim.H;
+  if (mini.width !== w) { mini.width = w; mini.height = h; }
+  const img = mctx.createImageData(w, h), d = img.data;
+  const put = (i, r, g, b) => { d[i * 4] = r; d[i * 4 + 1] = g; d[i * 4 + 2] = b; d[i * 4 + 3] = 255; };
+  for (let i = 0; i < w * h; i++) {
+    if (state.terrain[i] === 1) put(i, 79, 147, 196);
+    else if (state.bld[i]) put(i, 181, 72, 58);
+    else if (state.road[i]) put(i, 211, 178, 122);
+    else if (state.tree[i]) put(i, 47, 116, 70);
+    else if (state.rock[i]) put(i, 150, 156, 162);
+    else if (state.ore[i]) put(i, 217, 119, 43);
+    else if (state.field[i]) put(i, 240, 197, 58);
+    else put(i, 132, 182, 92);
+  }
+  miniImg = img;
+}
+function paintMini() {
+  if (!miniImg) return;
+  mctx.putImageData(miniImg, 0, 0);
+  const x0 = (cam.x - vw / 2 / cam.z) / T, y0 = (cam.y - vh / 2 / cam.z) / T;
+  mctx.strokeStyle = '#fff'; mctx.lineWidth = 1;
+  mctx.strokeRect(Math.round(x0) + 0.5, Math.round(y0) + 0.5, Math.round(vw / cam.z / T), Math.round(vh / cam.z / T));
+}
+mini.addEventListener('pointerdown', (e) => {
+  const r = mini.getBoundingClientRect();
+  cam.x = ((e.clientX - r.left) / r.width) * sim.W * T; cam.y = ((e.clientY - r.top) / r.height) * sim.H * T;
+  clampCam(); paintMini();
+});
 
 async function exportSave() {
   save();
@@ -372,7 +442,7 @@ $('file').addEventListener('change', async (e) => {
 
 // ---------- pętla ----------
 const DT = 1 / 30;
-let last = performance.now(), acc = 0, hudAt = 0, saveAt = 0;
+let last = performance.now(), acc = 0, hudAt = 0, saveAt = 0, miniAt = 0;
 function refreshAll() { refreshHud(); if (ui.selected) refreshInfo(true); setTool(ui.tool); }
 function frame(now) {
   const real = Math.min(0.25, (now - last) / 1000);
@@ -386,7 +456,7 @@ function frame(now) {
     if (ev.length) handleEvents(ev);
   }
   render(ctx, state, cam, vw, vh, ui, now);
-  if (now - hudAt > 250) { hudAt = now; refreshHud(); if (ui.selected) refreshInfo(false); }
+  if (now - hudAt > 250) { hudAt = now; refreshHud(); if (ui.selected) refreshInfo(false); if (now - miniAt > 1000) { miniAt = now; drawMini(); } paintMini(); }
   if (now - saveAt > 10000) { saveAt = now; save(); }
   requestAnimationFrame(frame);
 }

@@ -1,11 +1,14 @@
 // Symulacja osady: czysta logika, bez rysowania. Stan to zwykłe dane (JSON).
-import { B, UPG_COST } from './defs.js';
+import { B, upgCostOf, tradeCost } from './defs.js';
 
-export const W = 48, H = 48, N = W * H;
+// Rozmiar mapy zależy od gry: ustawia go newGame albo deserialize.
+export let W = 48, H = 48, N = W * H;
+function setDims(w, h) { W = w; H = h; N = w * h; }
+export const MAP_SIZES = [48, 64, 80];
 export const CAP = 4;            // ile towaru mieści się w budynku produkcyjnym
 const BUILD_TIME = 6;            // sekundy pracy budowniczego
 const PROC_IN = 3;             // ile surowca czeka w budynku przetwórczym
-const GOALS_V = 3;
+const GOALS_V = 4;
 const EAT_PERIOD = 60;           // sekundy na jedną porcję żywności na osadnika
 const GROW_PERIOD = 25;          // co ile sekund może przybyć osadnik
 const FIELD_GROW = 2.5;          // przyrost pola na sekundę (do 100)
@@ -28,10 +31,13 @@ export const GOALS = [
   { t: 'Osiągnij 25 osadników', f: s => s.settlers.length >= 25 },
   { t: 'Postaw kopalnię rudy przy złożu', f: s => has(s, 'mine') },
   { t: 'Postaw kuźnię', f: s => has(s, 'smithy') },
-  { t: 'Ulepsz dowolny budynek', f: s => s.buildings.some(b => b.lvl === 2) },
+  { t: 'Ulepsz dowolny budynek', f: s => s.buildings.some(b => b.lvl === 2 && b.type !== 'castle') },
   { t: 'Postaw skład', f: s => has(s, 'store') },
   { t: 'Zgromadź 30 porcji żywności', f: s => stock(s, 'food') >= 30 },
+  { t: 'Postaw targ', f: s => has(s, 'market') },
   { t: 'Osiągnij 40 osadników', f: s => s.settlers.length >= 40 },
+  { t: 'Zbuduj zamek', f: s => has(s, 'castle') },
+  { t: 'Rozbuduj zamek do czwartego etapu', f: s => s.buildings.some(b => b.type === 'castle' && b.lvl >= 4) },
 ];
 
 // ---------- losowość ----------
@@ -64,7 +70,7 @@ export const inMap = (x, y) => x >= 0 && y >= 0 && x < W && y < H;
 export const tileOf = (s) => Math.floor(s.x) + Math.floor(s.y) * W;
 export const getB = (state, id) => state._bm.get(id);
 export const hqOf = (state) => state.buildings[0];
-export const housingOf = (state) => state.buildings.reduce((a, b) => a + (b.built ? (B[b.type].housing || 0) + (b.type === 'house' && b.lvl === 2 ? 3 : 0) : 0), 0);
+export const housingOf = (state) => state.buildings.reduce((a, b) => a + (b.built ? (B[b.type].housing || 0) * (b.type === 'castle' ? (b.lvl || 1) : 1) + (b.type === 'house' && b.lvl === 2 ? 3 : 0) : 0), 0);
 const isStore = (b) => b.built && !!B[b.type].store;
 /** Łączny zapas towaru we wszystkich magazynach. */
 export function stock(state, g) {
@@ -75,6 +81,20 @@ export function stock(state, g) {
 function takeStock(state, g) {
   for (const b of state.buildings) if (isStore(b) && (b.out[g] || 0) - (b.res[g] || 0) > 0) { b.out[g]--; return true; }
   return false;
+}
+/** Handel na targu: oddaje kilka sztuk jednego towaru za jedną sztukę innego. */
+export function canTrade(state, give, get) {
+  if (!has(state, 'market') || give === get || give === 'tool') return false;
+  let free = 0;
+  for (const b of state.buildings) if (isStore(b)) free += (b.out[give] || 0) - (b.res[give] || 0);
+  return free >= tradeCost(get);
+}
+export function trade(state, give, get) {
+  if (!canTrade(state, give, get)) return false;
+  for (let i = 0; i < tradeCost(get); i++) takeStock(state, give);
+  const hq = hqOf(state);
+  hq.out[get] = (hq.out[get] || 0) + 1;
+  return true;
 }
 const speedOf = (b) => (b.lvl === 2 ? 0.6 : 1);
 const capOf = (b) => (b.lvl === 2 ? CAP + 2 : CAP);
@@ -145,9 +165,10 @@ function genMap(s) {
   blob(cx - 4, cy + 8, 1, (i) => { s.ore[i] = 14; });
 }
 
-export function newGame(seed = (Math.random() * 2 ** 31) | 0) {
+export function newGame(seed = (Math.random() * 2 ** 31) | 0, size = 48) {
+  setDims(size, size);
   const s = {
-    v: 1, gv: GOALS_V, seed, rng: seed | 0, time: 0, nextId: 1,
+    v: 1, gv: GOALS_V, w: size, h: size, seed, rng: seed | 0, time: 0, nextId: 1,
     terrain: mk(N), tree: mk(N), rock: mk(N), ore: mk(N), road: mk(N), field: mk(N), bld: mk(N),
     buildings: [], settlers: [], eat: 0, grow: 0, hungry: false, goal: 0, sec: 0, asg: 0,
   };
@@ -167,7 +188,10 @@ export function serialize(state) {
 }
 export function deserialize(str) {
   const s = JSON.parse(str);
-  if (!s || s.v !== 1 || !Array.isArray(s.terrain) || s.terrain.length !== N || !s.buildings?.length) throw new Error('Nieprawidłowy zapis gry');
+  if (!s || s.v !== 1 || !Array.isArray(s.terrain) || !s.buildings?.length) throw new Error('Nieprawidłowy zapis gry');
+  s.w = s.w || 48; s.h = s.h || 48;
+  if (s.terrain.length !== s.w * s.h) throw new Error('Nieprawidłowy zapis gry');
+  setDims(s.w, s.h);
   if (s.gv !== GOALS_V) { s.gv = GOALS_V; s.goal = 0; }   // lista celów się zmieniła: przelicz od początku
   derive(s);
   if (!Array.isArray(s.ore)) addOreToOldSave(s);
@@ -265,6 +289,7 @@ export function canPlace(state, type, x, y) {
   if (state.bld[i]) return { ok: false, why: 'To miejsce jest zajęte' };
   if (state.rock[i]) return { ok: false, why: 'Na skałach nie da się budować' };
   if (state.ore[i]) return { ok: false, why: 'Na złożu rudy nie da się budować' };
+  if (type === 'castle' && state.buildings.some(b => b.type === 'castle')) return { ok: false, why: 'Zamek może być tylko jeden' };
   return { ok: true };
 }
 export function place(state, type, x, y) {
@@ -487,7 +512,7 @@ function updateCarry(state, s, dt) {
     const g = t.g;
     if (!t.noinc) dst.inc[g] = Math.max(0, (dst.inc[g] || 0) - 1);
     if (!dst.built) dst.del[g] = (dst.del[g] || 0) + 1;
-    else if (dst.upg && g in UPG_COST && (dst.del[g] || 0) < UPG_COST[g]) dst.del[g] = (dst.del[g] || 0) + 1;
+    else if (dst.upg && g in (upgCostOf(dst) || {}) && (dst.del[g] || 0) < upgCostOf(dst)[g]) dst.del[g] = (dst.del[g] || 0) + 1;
     else if (B[dst.type].proc && g === B[dst.type].proc.in) dst.inp[g] = (dst.inp[g] || 0) + 1;
     else dst.out[g] = (dst.out[g] || 0) + 1;
     s.carry = null; s.task = null; s.wait = 0.2;
@@ -495,11 +520,11 @@ function updateCarry(state, s, dt) {
 }
 // kolejność obsadzania budynków pracownikami: najpierw to, bez czego osada staje
 const STAFF_ORDER = ['woodcutter', 'sawmill', 'fisher', 'quarry', 'farm', 'mill', 'bakery', 'mine', 'smithy', 'forester'];
-const matsDone = (b) => Object.entries(b.built ? UPG_COST : B[b.type].cost).every(([g, n]) => (b.del[g] || 0) >= n);
+const matsDone = (b) => Object.entries((b.built ? upgCostOf(b) : B[b.type].cost) || {}).every(([g, n]) => (b.del[g] || 0) >= n);
 const underWork = (b) => !b.built || !!b.upg;   // budowa albo ulepszanie
 
 /** Zleca ulepszenie budynku na poziom 2. Materiały przyniosą tragarze. */
-export function canUpgrade(b) { return b.built && !b.upg && b.lvl !== 2 && (!!B[b.type].worker || b.type === 'house'); }
+export function canUpgrade(b) { return b.built && !b.upg && !!upgCostOf(b); }
 export function startUpgrade(state, b) {
   if (!canUpgrade(b)) return false;
   b.upg = true; b.prog = 0; b.del = {};
@@ -513,10 +538,10 @@ function updateBuild(state, s, dt, ev) {
   b.prog += dt / BUILD_TIME;
   if (b.prog >= 1) {
     const up = b.built;
-    if (up) { b.lvl = 2; b.upg = false; } else b.built = true;
+    if (up) { b.lvl = (b.lvl || 1) + 1; b.upg = false; } else b.built = true;
     b.builder = 0; b.prog = 1; b.del = {};
     s.task = null; s.wait = 0.3;
-    ev.push({ k: up ? 'upgraded' : 'built', type: b.type });
+    ev.push({ k: up ? 'upgraded' : 'built', type: b.type, lvl: b.lvl || 1 });
   }
 }
 
@@ -544,7 +569,7 @@ function assign(state) {
   const order = [...state.buildings].sort((x, y) => (y.built ? -1 : KEY.indexOf(y.type)) - (x.built ? -1 : KEY.indexOf(x.type)));
   for (const b of order) {
     const reqs = [];
-    if (underWork(b)) { const c = b.built ? UPG_COST : B[b.type].cost; for (const g in c) reqs.push([g, c[g] - (b.del[g] || 0)]); }
+    if (underWork(b)) { const c = (b.built ? upgCostOf(b) : B[b.type].cost) || {}; for (const g in c) reqs.push([g, c[g] - (b.del[g] || 0)]); }
     const pr = B[b.type].proc;
     if (b.built && pr && !b.paused) reqs.push([pr.in, PROC_IN - (b.inp[pr.in] || 0)]);
     for (const [g, want] of reqs) {
