@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { setPaused, startUpgrade, stock, trade, canTrade, MAP_SIZES, newGame, tick, place, canPlace, placeRoad, removeAt, serialize, deserialize, hqOf, housingOf, idx, W, H, findPath } from '../js/sim.js';
+import { setPaused, startUpgrade, stock, trade, canTrade, MAP_SIZES, seasonOf, canFillOrder, fillOrder, newGame, tick, place, canPlace, placeRoad, removeAt, serialize, deserialize, hqOf, housingOf, idx, W, H, findPath } from '../js/sim.js';
 
 const DT = 1 / 30;
 const run = (s, seconds, ev = []) => { for (let i = 0; i < seconds * 30; i++) tick(s, DT, ev); return ev; };
@@ -291,4 +291,39 @@ test('stary zapis bez złota dostaje złoża, a ruda zostaje nietknięta', () =>
   assert.ok(old.gold.filter(v => v > 0).length >= 3);
   for (let i = 0; i < old.gold.length; i++) if (old.gold[i]) assert.ok(!old.ore[i] && !old.bld[i] && !old.tree[i] && !old.rock[i] && old.terrain[i] === 0);
   run(old, 10);
+});
+
+test('pory roku: zimą pola nie rosną, po zimie wraca wiosna', () => {
+  const { s } = setup(2);
+  assert.equal(seasonOf(s), 0);
+  const i = s.field.length - 1 - s.terrain.slice().reverse().findIndex((v, k) => v === 0 && s._reach[s.terrain.length - 1 - k] && !s.tree[s.terrain.length - 1 - k] && !s.rock[s.terrain.length - 1 - k]);
+  const ev = run(s, 451);
+  assert.equal(seasonOf(s), 3);
+  assert.ok(ev.some(e => e.k === 'winterSoon') && ev.filter(e => e.k === 'season').length === 3);
+  s.field[i] = 10;
+  run(s, 60);
+  assert.equal(s.field[i], 10, 'zimą pole stoi');
+  run(s, 120);
+  assert.equal(seasonOf(s), 0);
+  assert.ok(s.field[i] > 10, 'wiosną pole rośnie');
+});
+
+test('zlecenia kupców: pojawiają się przy targu, płacą monetami, wygasają bez kary', () => {
+  const { s, cx, cy, put } = setup(4);
+  const hq = hqOf(s); Object.assign(hq.out, { plank: 100, stone: 100, food: 900, log: 100, grain: 100 });
+  run(s, 100);
+  assert.equal(s.order, undefined, 'bez targu nie ma zleceń');
+  put('market', cx + 2, cy + 2);
+  const ev = run(s, 200);
+  assert.ok(s.order && ev.some(e => e.k === 'order'), 'jest zlecenie');
+  const { g, n, coin } = s.order;
+  assert.ok(n >= 3 && coin >= 1);
+  hq.out[g] = 0;
+  assert.equal(canFillOrder(s), false); assert.equal(fillOrder(s), false);
+  hq.out[g] = n + 5;
+  assert.ok(fillOrder(s));
+  assert.equal(hq.out[g], 5); assert.equal(stock(s, 'coin'), coin); assert.equal(s.ordersDone, 1); assert.equal(s.order, null);
+  const ev2 = run(s, 600);
+  assert.ok(ev2.some(e => e.k === 'order') && ev2.some(e => e.k === 'orderGone'), 'nowe zlecenie przyszło i wygasło');
+  assert.equal(stock(s, 'coin'), coin);
 });

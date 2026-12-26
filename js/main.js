@@ -50,6 +50,38 @@ function refreshHud() {
   const goal = $('goal');
   if (g) { if (goal.dataset.t !== g.t) { goal.dataset.t = g.t; goal.replaceChildren(el('small', null, 'Cel'), g.t); } }
   else if (goal.dataset.t !== '') { goal.dataset.t = ''; goal.replaceChildren(); }
+  $('season').textContent = sim.SEASONS[sim.seasonOf(state)];
+  const o2 = state.order, chip = $('order');
+  chip.hidden = !o2;
+  if (o2) {
+    const left = Math.max(0, Math.ceil(o2.until - state.time)), sig = `${o2.g}${o2.n}`;
+    if (chip.dataset.sig !== sig) { chip.dataset.sig = sig; chip.replaceChildren(`Zlecenie: ${o2.n} ×`, goodIcon(o2.g, 18), el('small')); }
+    chip.lastChild.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+    chip.classList.toggle('ready', sim.canFillOrder(state));
+  }
+}
+
+// ---------- dźwięki ----------
+let actx = null, soundOn = localStorage.getItem('osada.sound') !== '0';
+const SFX = {
+  place: [[330, 0.07], [440, 0.1]], built: [[523, 0.09], [659, 0.09], [784, 0.16]], goal: [[523, 0.1], [659, 0.1], [784, 0.1], [1047, 0.25]],
+  error: [[196, 0.14]], coin: [[988, 0.06], [1319, 0.16]], season: [[440, 0.16], [554, 0.22]],
+};
+function unlockSound() {
+  if (!soundOn) return;
+  try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); } catch (e) { /* bez dźwięku */ }
+}
+document.addEventListener('pointerdown', unlockSound);
+function sfx(name) {
+  if (!soundOn || !actx || actx.state !== 'running') return;
+  let t = actx.currentTime;
+  for (const [f, d] of SFX[name]) {
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = 'triangle'; o.frequency.value = f;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.09, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    o.connect(g).connect(actx.destination); o.start(t); o.stop(t + d + 0.02);
+    t += d * 0.85;
+  }
 }
 
 // ---------- pasek budowania ----------
@@ -98,7 +130,7 @@ function updateHint() {
   const mk = (text, fn, cls) => { const b = el('button', cls, text); b.onclick = fn; return b; };
   if (ui.ghost) {
     hint.replaceChildren(`${B[t].name}: postawić tutaj?`,
-      mk('Postaw', () => { const g = ui.ghost; const b = sim.place(state, g.type, g.x, g.y); setTool(null); if (b) select(b.id); }, 'yes'),
+      mk('Postaw', () => { const g = ui.ghost; const b = sim.place(state, g.type, g.x, g.y); setTool(null); if (b) { select(b.id); sfx('place'); } }, 'yes'),
       mk('Anuluj', () => setTool(null)));
   } else if (ui.plan) {
     hint.replaceChildren('Zbudować tę drogę?',
@@ -120,6 +152,13 @@ function toast(msg, ms = 2200) {
 }
 function handleEvents(ev) {
   for (const e of ev) {
+    if (e.k === 'built' || e.k === 'upgraded') sfx('built');
+    else if (e.k === 'goal') sfx('goal');
+    else if (e.k === 'season' || e.k === 'order') sfx('season');
+    if (e.k === 'season') toast(['Nadeszła wiosna: las rośnie szybciej.', 'Nadeszło lato: zboże rośnie szybciej.', 'Nadeszła jesień.', 'Nadeszła zima: pola nie rosną, ryby biorą gorzej.'][e.s], 3500);
+    else if (e.k === 'winterSoon') toast('Zbliża się zima. Zadbaj o zapas żywności.', 4000);
+    else if (e.k === 'order') toast('Kupcy mają nowe zlecenie.', 3000);
+    else if (e.k === 'orderGone') toast('Zlecenie kupców wygasło.');
     if (e.k === 'built') toast(`Gotowe: ${B[e.type].name}`);
     else if (e.k === 'upgraded') toast(e.type !== 'castle' ? `Ulepszono: ${B[e.type].name}` : e.lvl >= CASTLE_MAX ? 'Zamek ukończony! Osada stała się grodem.' : `Zamek: ukończono etap ${e.lvl} z ${CASTLE_MAX}`, 4000);
     else if (e.k === 'hungry') toast('Brakuje żywności! Osadnicy pracują wolniej.', 3500);
@@ -234,7 +273,7 @@ function tap(sx, sy) {
     if (!sim.removeAt(state, x, y)) toast('Tu nie ma nic do usunięcia');
   } else if (t) {
     const r = sim.canPlace(state, t, x, y);
-    if (!r.ok) return toast(r.why);
+    if (!r.ok) { sfx('error'); return toast(r.why); }
     ui.ghost = { type: t, x, y };
     updateHint();
   } else {
@@ -304,7 +343,7 @@ const SPEEDS = [1, 2, 3, 0];
 function setSpeed(v) { speed = v; $('speed').textContent = v ? v + '×' : '❚❚'; }
 $('speed').onclick = () => setSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]);
 
-function modal(...kids) { $('sheet').replaceChildren(...kids); $('modal').hidden = false; }
+function modal(...kids) { $('sheet').replaceChildren(...kids); $('modal').hidden = false; $('sheet').scrollTop = 0; }
 function closeModal() { $('modal').hidden = true; }
 $('modal').addEventListener('click', (e) => { if (e.target === $('modal')) closeModal(); });
 const btn = (text, fn, cls) => { const b = el('button', cls, text); b.onclick = fn; return b; };
@@ -328,6 +367,8 @@ function showHelp() {
       <li><b>Złoto:</b> kopalnia złota przy złożu (jasne skały ze złotymi plamkami) i mennica dają monety.</li>
       <li><b>Targ:</b> wymienia nadwyżki: 4 sztuki dowolnego towaru za 1 inną, narzędzie za 10. Za monetę kupisz 1 towar, za 3 monety narzędzie.</li>
       <li><b>Zamek:</b> wielka budowla na koniec. Stawiasz go raz i rozbudowujesz w czterech etapach.</li>
+      <li><b>Zlecenia kupców:</b> gdy stoi targ, kupcy co jakiś czas proszą o partię towaru i płacą monetami. Zlecenie widać pod celem.</li>
+      <li><b>Pory roku:</b> zmieniają się co 2,5 minuty. Zimą pola nie rosną, a ryby biorą gorzej, więc zrób zapas żywności.</li>
       <li><b>Minimapa:</b> w prawym górnym rogu. Stuknij ją, żeby przeskoczyć w inne miejsce.</li>
       <li><b>Zapasy:</b> stuknij pasek u góry, żeby zobaczyć wszystkie towary.</li>
       <li><b>Brakuje rąk do pracy?</b> Stuknij budynek i wybierz „Wstrzymaj”, a jego pracownik zacznie nosić towary. Żółty wykrzyknik znaczy, że budynek czeka na pracownika.</li>
@@ -350,6 +391,7 @@ function showMenu() {
   c.append(
     btn('Cele', showGoals),
     btn('Jak grać', showHelp),
+    btn(`Dźwięk: ${soundOn ? 'włączony' : 'wyłączony'}`, () => { soundOn = !soundOn; localStorage.setItem('osada.sound', soundOn ? '1' : '0'); unlockSound(); showMenu(); }),
     btn('Eksportuj zapis do pliku', exportSave),
     btn('Wczytaj zapis z pliku', () => $('file').click()),
     btn('Nowa gra', showNewGame, 'danger'),
@@ -368,11 +410,29 @@ function showNewGame() {
   modal(el('h2', null, 'Nowa gra'), el('p', null, 'Wybierz wielkość mapy. Obecna osada zostanie zastąpiona, więc w razie czego najpierw wyeksportuj zapis.'), c);
 }
 $('menuBtn').onclick = showMenu;
+function showOrder() {
+  const o = state.order;
+  if (!o) return;
+  const have = sim.stock(state, o.g), ok = sim.canFillOrder(state);
+  const go = btn(`Oddaj ${o.n} × ${GOOD_NAMES[o.g]}`, () => { if (sim.fillOrder(state)) { sfx('coin'); refreshHud(); closeModal(); toast(`Kupcy zapłacili ${o.coin} monet.`); } }, ok ? 'yes' : 'off');
+  go.disabled = !ok;
+  const c = el('div', 'col'); c.append(go, btn('Zamknij', closeModal, 'ghost'));
+  modal(el('h2', null, 'Zlecenie kupców'),
+    el('p', null, `Kupcy proszą o ${o.n} × ${GOOD_NAMES[o.g]} i zapłacą ${o.coin} monet. Za monety kupisz na targu dowolny towar.`),
+    el('p', null, `Masz: ${have}. ${ok ? 'Możesz oddać towar.' : 'Jeszcze za mało.'} Zlecenie wygasa samo, bez kary.`), c);
+}
+$('order').onclick = showOrder;
 function showStock() {
+  const workers = state.settlers.filter(s => s.bid).length, busy = state.settlers.filter(s => !s.bid && s.task && s.task.k !== 'wander').length;
+  const people = el('p', null, `Osadnicy: ${state.settlers.length}. Pracownicy: ${workers}, noszą lub budują: ${busy}, wolni: ${state.settlers.length - workers - busy}.`);
+  const trouble = state.buildings.filter(b => b.built && B[b.type].worker && !b.paused && (!b.worker || b.st === 'nores'));
+  const tl = el('div', 'col');
+  if (trouble.length) tl.append(el('p', null, 'Budynki z kłopotem (stuknij, żeby zobaczyć):'));
+  for (const b of trouble.slice(0, 6)) tl.append(btn(`${B[b.type].name}: ${statusOf(b)[0]}`, () => { cam.x = (b.x + 0.5) * T; cam.y = (b.y + 0.5) * T; closeModal(); setTool(null); select(b.id); }, 'ghost'));
   const list = el('div', 'stocklist');
   for (const g of GOODS) { const r = el('div'); r.append(goodIcon(g, 22), GOOD_NAMES[g][0].toUpperCase() + GOOD_NAMES[g].slice(1), el('b', null, String(sim.stock(state, g)))); list.append(r); }
   const c = el('div', 'col'); c.append(btn('Zamknij', closeModal));
-  modal(el('h2', null, 'Zapasy'), el('p', null, 'Łącznie we wszystkich magazynach.'), list, c);
+  modal(el('h2', null, 'Zapasy i osadnicy'), people, tl, el('p', null, 'Towary łącznie we wszystkich magazynach:'), list, c);
 }
 $('res').onclick = showStock;
 
@@ -392,7 +452,7 @@ function showTrade() {
   };
   const { give, get } = tradeSel, n = tradeCost(get, give);
   const ok = sim.canTrade(state, give, get);
-  const go = btn(`Wymień ${n} × ${GOOD_NAMES[give]} na 1 × ${GOOD_NAMES[get]}`, () => { if (sim.trade(state, give, get)) { refreshHud(); showTrade(); } }, ok ? 'yes' : 'off');
+  const go = btn(`Wymień ${n} × ${GOOD_NAMES[give]} na 1 × ${GOOD_NAMES[get]}`, () => { if (sim.trade(state, give, get)) { sfx('coin'); refreshHud(); showTrade(); } }, ok ? 'yes' : 'off');
   go.disabled = !ok;
   const c = el('div', 'col'); c.append(go, btn('Zamknij', closeModal, 'ghost'));
   modal(el('h2', null, 'Targ'), el('p', null, 'Oddaję:'), picker('give', 'tool'), el('p', null, 'Dostaję:'), picker('get'),
@@ -406,6 +466,7 @@ function drawMini() {
   const w = sim.W, h = sim.H;
   if (mini.width !== w) { mini.width = w; mini.height = h; }
   const img = mctx.createImageData(w, h), d = img.data;
+  const winter = sim.seasonOf(state) === 3;
   const put = (i, r, g, b) => { d[i * 4] = r; d[i * 4 + 1] = g; d[i * 4 + 2] = b; d[i * 4 + 3] = 255; };
   for (let i = 0; i < w * h; i++) {
     if (state.terrain[i] === 1) put(i, 79, 147, 196);
@@ -416,6 +477,7 @@ function drawMini() {
     else if (state.ore[i]) put(i, 217, 119, 43);
     else if (state.gold[i]) put(i, 255, 225, 60);
     else if (state.field[i]) put(i, 240, 197, 58);
+    else if (winter) put(i, 236, 241, 244);
     else put(i, 132, 182, 92);
   }
   miniImg = img;

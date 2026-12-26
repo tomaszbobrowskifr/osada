@@ -8,7 +8,10 @@ export const MAP_SIZES = [48, 64, 80];
 export const CAP = 4;            // ile towaru mieści się w budynku produkcyjnym
 const BUILD_TIME = 6;            // sekundy pracy budowniczego
 const PROC_IN = 3;             // ile surowca czeka w budynku przetwórczym
-const GOALS_V = 5;
+const GOALS_V = 6;
+const SEASON_LEN = 150;         // sekundy; rok to cztery pory
+export const SEASONS = ['Wiosna', 'Lato', 'Jesień', 'Zima'];
+export const seasonOf = (state) => Math.floor(state.time / SEASON_LEN) % 4;
 const EAT_PERIOD = 60;           // sekundy na jedną porcję żywności na osadnika
 const GROW_PERIOD = 25;          // co ile sekund może przybyć osadnik
 const FIELD_GROW = 2.5;          // przyrost pola na sekundę (do 100)
@@ -38,6 +41,7 @@ export const GOALS = [
   { t: 'Postaw hodowlę świń i rzeźnię', f: s => has(s, 'ranch') && has(s, 'butcher') },
   { t: 'Postaw browar i karczmę', f: s => has(s, 'brewery') && has(s, 'tavern') },
   { t: 'Postaw kopalnię złota i mennicę', f: s => has(s, 'goldmine') && has(s, 'mint') },
+  { t: 'Zrealizuj 3 zlecenia kupców', f: s => (s.ordersDone || 0) >= 3 },
   { t: 'Osiągnij 40 osadników', f: s => s.settlers.length >= 40 },
   { t: 'Zbuduj zamek', f: s => has(s, 'castle') },
   { t: 'Rozbuduj zamek do czwartego etapu', f: s => s.buildings.some(b => b.type === 'castle' && b.lvl >= 4) },
@@ -88,9 +92,40 @@ function takeStock(state, g) {
 /** Handel na targu: oddaje kilka sztuk jednego towaru za jedną sztukę innego. */
 export function canTrade(state, give, get) {
   if (!has(state, 'market') || give === get || give === 'tool') return false;
+  return freeStock(state, give) >= tradeCost(get, give);
+}
+function freeStock(state, g) {
   let free = 0;
-  for (const b of state.buildings) if (isStore(b)) free += (b.out[give] || 0) - (b.res[give] || 0);
-  return free >= tradeCost(get, give);
+  for (const b of state.buildings) if (isStore(b)) free += (b.out[g] || 0) - (b.res[g] || 0);
+  return free;
+}
+
+// Zlecenia kupców: co jakiś czas targ prosi o partię towaru i płaci monetami.
+const ORDER_VALUE = { log: 1, stone: 1, grain: 1, food: 1, plank: 2, flour: 2, ore: 2, pig: 3, beer: 3, tool: 6 };
+const ORDER_MAKER = { log: 'woodcutter', stone: 'quarry', grain: 'farm', plank: 'sawmill', flour: 'mill', ore: 'mine', pig: 'ranch', beer: 'brewery', tool: 'smithy' };
+function updateOrders(state, ev) {
+  if (!has(state, 'market')) return;
+  if (state.order) {
+    if (state.time >= state.order.until) { state.order = null; state.orderAt = state.time + 90; ev.push({ k: 'orderGone' }); }
+    return;
+  }
+  if (state.orderAt == null) state.orderAt = state.time + 30;
+  if (state.time < state.orderAt) return;
+  const goods = Object.keys(ORDER_VALUE).filter(g => !ORDER_MAKER[g] || has(state, ORDER_MAKER[g]));
+  const g = goods[Math.floor(rnd(state) * goods.length)];
+  const n = g === 'tool' ? 3 + Math.floor(rnd(state) * 4) : 10 + 5 * Math.floor(rnd(state) * 5);
+  state.order = { g, n, coin: Math.max(1, Math.round(n * ORDER_VALUE[g] / 3)), until: state.time + 360 };
+  ev.push({ k: 'order' });
+}
+export const canFillOrder = (state) => !!state.order && freeStock(state, state.order.g) >= state.order.n;
+export function fillOrder(state) {
+  if (!canFillOrder(state)) return false;
+  const o = state.order, hq = hqOf(state);
+  for (let i = 0; i < o.n; i++) takeStock(state, o.g);
+  hq.out.coin = (hq.out.coin || 0) + o.coin;
+  state.ordersDone = (state.ordersDone || 0) + 1;
+  state.order = null; state.orderAt = state.time + 120;
+  return true;
 }
 export function trade(state, give, get) {
   if (!canTrade(state, give, get)) return false;
@@ -124,7 +159,7 @@ function derive(state) {
 }
 
 // ---------- mapa ----------
-const DEPOSIT = { ore: [177, 0.87, 3, 30, 8], gold: [277, 0.9, 4, 22, 11] };   // szum, próg, ziarno ilości, ilość, odległość od magazynu
+const DEPOSIT = { ore: [177, 0.9, 3, 30, 8], gold: [277, 0.93, 4, 22, 11] };   // szum, próg, ziarno ilości, ilość, odległość od magazynu
 const depositHere = (k, x, y, seed) => noise(x / 2.2, y / 2.2, seed + DEPOSIT[k][0]) > DEPOSIT[k][1];
 /** Dodaje złoża do zapisu sprzed ich wprowadzenia, tylko na wolnej trawie. */
 function addDepositsToOldSave(s, k) {
@@ -488,7 +523,7 @@ function updateWork(state, s, dt) {
     if (B[b.type].cheer) state.cheer = state.time + 1;
     if (t.w <= 0) { const pr = B[b.type].proc; b.inp[pr.in]--; if (pr.out) b.out[pr.out] = (b.out[pr.out] || 0) + pr.n; t.ph = 'idle'; t.w = 0.3; }
   } else if (t.ph === 'go') {
-    if (step(state, s, dt)) { t.ph = 'act'; t.w = ACT_TIME[t.act] * speedOf(b); }
+    if (step(state, s, dt)) { t.ph = 'act'; t.w = ACT_TIME[t.act] * speedOf(b) * (t.act === 'fish' && seasonOf(state) === 3 ? 1.6 : 1); }
   } else if (t.ph === 'act') {
     t.w -= dt;
     if (t.w <= 0) { finishAct(state, s, t); s.path = findPath(state, tileOf(s), home) || []; t.ph = 'back'; }
@@ -646,12 +681,18 @@ function assign(state) {
 // ---------- główny krok ----------
 function everySecond(state, ev) {
   const { tree, field } = state;
+  // pory roku: wiosną las rośnie szybciej, latem zboże, zimą pola stoją, a ryby biorą gorzej
+  const se = seasonOf(state);
+  if (state.season !== se) { if (state.season != null) ev.push({ k: 'season', s: se }); state.season = se; state.wwarn = false; }
+  if (se === 2 && !state.wwarn && state.time % SEASON_LEN >= SEASON_LEN - 40) { state.wwarn = true; ev.push({ k: 'winterSoon' }); }
+  const fg = se === 3 ? 0 : se === 1 ? FIELD_GROW * 1.25 : FIELD_GROW, tg = se === 0 ? 2 : 1;
   for (let i = 0; i < N; i++) {
-    if (tree[i] > 1) tree[i]--;
-    if (field[i] > 0 && field[i] < 100) field[i] = Math.min(100, field[i] + FIELD_GROW);
+    if (tree[i] > 1) tree[i] = Math.max(1, tree[i] - tg);
+    if (fg && field[i] > 0 && field[i] < 100) field[i] = Math.min(100, field[i] + fg);
   }
-  // las sam się powoli rozrasta
-  for (let k = 0; k < 12; k++) {
+  updateOrders(state, ev);
+  // las sam się powoli rozrasta (zimą nie)
+  for (let k = 0; k < (se === 3 ? 0 : 12); k++) {
     const x = 1 + Math.floor(rnd(state) * (W - 2)), y = 1 + Math.floor(rnd(state) * (H - 2)), i = idx(x, y);
     if (!freeGrass(state, i) || !clearAround(state, x, y)) continue;
     if ((tree[i - 1] === 1 || tree[i + 1] === 1 || tree[i - W] === 1 || tree[i + W] === 1) && rnd(state) < 0.25) tree[i] = SAPLING_TIME;

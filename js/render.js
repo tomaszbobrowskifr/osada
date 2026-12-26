@@ -1,9 +1,20 @@
 // Rysowanie świata na canvasie. Cała grafika powstaje w kodzie.
-import { W, H, idx, inMap, hash2, getB } from './sim.js';
+import { W, H, idx, inMap, hash2, getB, seasonOf } from './sim.js';
 import { B, upgCostOf } from './defs.js';
 
 export const T = 32;
-const GRASS = ['#84b65c', '#81b35a', '#87b95f', '#7eb057'];
+const GRASS_BY_SEASON = [
+  ['#8fc466', '#8cc163', '#93c86a', '#89be60'],
+  ['#84b65c', '#81b35a', '#87b95f', '#7eb057'],
+  ['#a9b25c', '#a5ae59', '#adb660', '#a1aa55'],
+  ['#eef2f4', '#e9eef1', '#f2f5f7', '#e4eaee'],
+];
+const LEAF_BY_SEASON = [
+  [['#4c9c44', '#73bd5c'], ['#58a54a', '#84c766']],
+  [['#3e8c3a', '#56a548'], ['#4c9440', '#6cb455']],
+  [['#c9772b', '#e39a3c'], ['#b5552a', '#d9772b']],
+  [['#aebfbb', '#dfe9e6'], ['#b9c8c4', '#eaf1ef']],
+];
 
 function poly(ctx, pts, fill, stroke) {
   ctx.beginPath();
@@ -270,16 +281,16 @@ function drawSite(ctx, b, cx, by) {
 }
 
 // ---------- drzewa, skały, osadnicy ----------
-function drawTree(ctx, x, y, v, young) {
+function drawTree(ctx, x, y, v, young, se) {
   const px = x * T + T / 2 + (hash2(x, y, 5) - 0.5) * 8, py = y * T + T - 4 + (hash2(x, y, 6) - 0.5) * 6;
   const s = young ? 0.45 : 0.85 + hash2(x, y, 7) * 0.3;
   ctx.save(); ctx.translate(px, py); ctx.scale(s, s);
   ell(ctx, 0, 0, 9, 3, 'rgba(0,0,0,.2)');
   ctx.fillStyle = '#6b4424'; ctx.fillRect(-1.5, -8, 3, 8);
   if (v < 0.45) {
-    for (let i = 0; i < 3; i++) poly(ctx, [-10 + i * 2, -6 - i * 7, 0, -20 - i * 7, 10 - i * 2, -6 - i * 7], i === 2 ? '#3f8a55' : '#2f7446', '#1f4f30');
+    for (let i = 0; i < 3; i++) poly(ctx, [-10 + i * 2, -6 - i * 7, 0, -20 - i * 7, 10 - i * 2, -6 - i * 7], i === 2 ? (se === 3 ? '#f2f6f7' : '#3f8a55') : '#2f7446', '#1f4f30');
   } else {
-    const c = v < 0.75 ? ['#3e8c3a', '#56a548'] : ['#4c9440', '#6cb455'];
+    const c = LEAF_BY_SEASON[se][v < 0.75 ? 0 : 1];
     ell(ctx, -5, -12, 7, 6, c[0]); ell(ctx, 5, -12, 7, 6, c[0]); ell(ctx, 0, -18, 8, 7, c[0]);
     ell(ctx, -2, -19, 5, 4, c[1]);
   }
@@ -334,7 +345,8 @@ function drawSettler(ctx, state, s, t) {
 // ---------- świat ----------
 export function render(ctx, state, cam, vw, vh, ui, now) {
   const t = now / 1000, z = cam.z;
-  ctx.fillStyle = '#4f93c4'; ctx.fillRect(0, 0, vw, vh);
+  const se = seasonOf(state), GRASS = GRASS_BY_SEASON[se];
+  ctx.fillStyle = se === 3 ? '#8fbbd6' : '#4f93c4'; ctx.fillRect(0, 0, vw, vh);
   ctx.save();
   ctx.translate(vw / 2, vh / 2); ctx.scale(z, z); ctx.translate(-cam.x, -cam.y);
   const x0 = Math.max(0, Math.floor((cam.x - vw / 2 / z) / T) - 1), x1 = Math.min(W - 1, Math.ceil((cam.x + vw / 2 / z) / T) + 1);
@@ -354,7 +366,7 @@ export function render(ctx, state, cam, vw, vh, ui, now) {
     }
     ctx.fillStyle = GRASS[(h * 4) | 0]; ctx.fillRect(px, py, T + 0.6, T + 0.6);
     if (h > 0.6 && !field[i] && !road[i]) {
-      ctx.strokeStyle = 'rgba(40,90,30,.35)'; ctx.lineWidth = 1; ctx.beginPath();
+      ctx.strokeStyle = se === 3 ? 'rgba(120,140,150,.35)' : 'rgba(40,90,30,.35)'; ctx.lineWidth = 1; ctx.beginPath();
       const gx = px + 5 + hash2(x, y, 3) * 20, gy = py + 8 + hash2(x, y, 4) * 18;
       ctx.moveTo(gx, gy); ctx.lineTo(gx - 1.5, gy - 4); ctx.moveTo(gx + 2, gy); ctx.lineTo(gx + 3, gy - 4); ctx.stroke();
     }
@@ -420,7 +432,7 @@ export function render(ctx, state, cam, vw, vh, ui, now) {
   for (let y = y0; y <= y1; y++) {
     for (let x = x0; x <= x1; x++) {
       const i = idx(x, y);
-      if (tree[i]) drawTree(ctx, x, y, hash2(x, y, 9), tree[i] > 1);
+      if (tree[i]) drawTree(ctx, x, y, hash2(x, y, 9), tree[i] > 1, se);
       else if (rock[i]) drawRock(ctx, x, y, rock[i]);
       else if (state.ore[i]) drawOre(ctx, x, y, state.ore[i]);
       else if (state.gold[i]) drawOre(ctx, x, y, state.gold[i], true);
