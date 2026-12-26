@@ -48,9 +48,11 @@ function refreshHud() {
   for (const g of ['plank', 'stone', 'food', 'tool']) resEls[g].textContent = o[g] = sim.stock(state, g);
   resEls.pop.textContent = `${state.settlers.length}/${sim.housingOf(state)}`;
   resEls.foodBox.classList.toggle('low', state.hungry || (o.food || 0) < 3);
-  const g = sim.GOALS[state.goal];
+  const sc = !state.scenDone && sim.SCENARIOS[state.scen];
+  const left = sc && sc.limit ? Math.max(0, Math.ceil(sc.limit - state.time)) : 0;
+  const g = sc ? { t: sc.goal + (sc.limit ? ` (zostało ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')})` : state.scen === 'siege' ? ` (${state.cleanRaids || 0}/4)` : '') } : sim.GOALS[state.goal];
   const goal = $('goal');
-  if (g) { if (goal.dataset.t !== g.t) { goal.dataset.t = g.t; goal.replaceChildren(el('small', null, 'Cel'), g.t); } }
+  if (g) { if (goal.dataset.t !== g.t) { goal.dataset.t = g.t; goal.replaceChildren(el('small', null, sc ? 'Scenariusz' : 'Cel'), g.t); } }
   else if (goal.dataset.t !== '') { goal.dataset.t = ''; goal.replaceChildren(); }
   $('season').textContent = `${sim.SEASONS[sim.seasonOf(state)]}\nrok ${Math.floor(state.time / 600) + 1}`;
   const evn = state.event, ech = $('event');
@@ -175,6 +177,13 @@ function handleEvents(ev) {
     else if (e.k === 'order') toast('Kupcy mają nowe zlecenie.', 3000);
     else if (e.k === 'event') { sfx('season'); toast(`Wydarzenie: ${sim.EVENTS[e.id].t}. Stuknij niebieską plakietkę pod celem.`, 4500); }
     else if (e.k === 'luck') { sfx('coin'); toast({ harvest: 'Urodzaj! Zboże na polach podrosło.', find: 'Osadnicy znaleźli 3 bryłki złota.', driftwood: 'Woda wyrzuciła na brzeg 8 pni.' }[e.id], 4000); }
+    else if (e.k === 'scenWin' || e.k === 'scenLost') {
+      const sc = sim.SCENARIOS[e.id], win = e.k === 'scenWin';
+      if (win) { const d = JSON.parse(localStorage.getItem('osada.scen') || '{}'); d[e.id] = 1; localStorage.setItem('osada.scen', JSON.stringify(d)); }
+      sfx(win ? 'goal' : 'error');
+      const c = el('div', 'col'); c.append(btn('Gram dalej', closeModal));
+      modal(el('h2', null, win ? 'Scenariusz ukończony!' : 'Czas minął'), el('p', null, win ? `„${sc.n}”: cel osiągnięty. Czas gry: ${Math.ceil(state.time / 60)} min. Osada zostaje i możesz ją rozwijać dalej.` : `„${sc.n}”: nie udało się zdążyć. Możesz grać dalej albo zacząć scenariusz od nowa.`), c);
+    }
     else if (e.k === 'raidSoon') { sfx('error'); toast('Zwiadowcy widzieli rabusiów! Napad za niecałą minutę.', 5000); }
     else if (e.k === 'raid') { sfx('error'); toast(`Rabusie nadchodzą (${e.n})! Idą do magazynu.`, 5000); }
     else if (e.k === 'raidEnd') { sfx(e.stolen > 0 ? 'error' : 'goal'); toast(e.stolen > 0 ? `Rabusie ukradli ${e.stolen} towarów${e.beaten ? `, ${e.beaten} przepędzono` : ''}. Postaw wieżę przy magazynie.` : 'Napad odparty! Nic nie zginęło.', 5000); }
@@ -405,6 +414,7 @@ function showHelp() {
       <li><b>Przystań:</b> stoi przy wodzie. Za 10 żywności i 4 deski łódź płynie na wyprawę i po 2 minutach przywozi losowy ładunek: kamień, rudę, złoto, monety, narzędzia i inne.</li>
       <li><b>Mosty:</b> drogę można poprowadzić przez wodę. Każde pole mostu kosztuje 2 deski. Most otwiera dostęp do wysp i drugiego brzegu.</li>
       <li><b>Ozdoby:</b> studnia, klomb i pomnik dodają osadzie uroku. Im więcej uroku (do 8), tym częściej przybywają nowi osadnicy.</li>
+      <li><b>Scenariusze:</b> w menu „Nowa gra” są cztery wyzwania z własnym celem: archipelag, długa zima, kupiecka fortuna i oblężenie.</li>
       <li><b>Przenoszenie:</b> stuknij budynek i „Przenieś”, potem nowe miejsce. Budynek zachowuje poziom i zapasy, a przenosiny nic nie kosztują.</li>
       <li><b>Zapisy gry:</b> w menu są trzy osobne osady, między którymi można się przełączać.</li>
       <li><b>Dzień i noc:</b> pod koniec każdej doby na chwilę zapada zmrok i w oknach zapalają się światła. To tylko ozdoba; noc można wyłączyć w menu.</li>
@@ -465,6 +475,18 @@ function showSlots() {
   c.append(btn('Wróć', showMenu, 'ghost'));
   modal(el('h2', null, 'Zapisy gry'), el('p', null, 'Trzy osobne osady. Każda zapisuje się sama; przełączenie niczego nie kasuje. „Nowa gra” i wczytanie z pliku zastępują tylko osadę, w którą właśnie grasz.'), c);
 }
+function showScenarios() {
+  const c = el('div', 'col'), done = JSON.parse(localStorage.getItem('osada.scen') || '{}');
+  for (const id in sim.SCENARIOS) {
+    const sc = sim.SCENARIOS[id];
+    c.append(btn(`${sc.n}${done[id] ? ' (ukończony)' : ''}`, () => {
+      if (!confirm(`Zacząć scenariusz „${sc.n}”? Osada, w którą teraz grasz, zostanie zastąpiona.`)) return;
+      start(sim.newGame(undefined, undefined, id)); save(); closeModal(); toast(`Scenariusz: ${sc.goal}`, 4000);
+    }, done[id] ? 'ghost' : null), el('p', 'small', sc.d));
+  }
+  c.append(btn('Wróć', showNewGame, 'ghost'));
+  modal(el('h2', null, 'Scenariusze'), el('p', null, 'Gotowe wyzwania z własnym celem. Scenariusz zastępuje bieżącą osadę, więc najlepiej zacznij go w wolnym zapisie (menu, „Zapisy gry”).'), c);
+}
 function showNewGame() {
   const c = el('div', 'col');
   const names = ['Mała mapa', 'Średnia mapa', 'Duża mapa'];
@@ -472,7 +494,7 @@ function showNewGame() {
     if (!confirm('Zacząć nową grę? Obecna osada zostanie usunięta.')) return;
     start(sim.newGame(undefined, size)); save(); closeModal(); toast('Nowa osada założona');
   })));
-  c.append(btn('Wróć', showMenu, 'ghost'));
+  c.append(btn('Scenariusze', showScenarios), btn('Wróć', showMenu, 'ghost'));
   modal(el('h2', null, 'Nowa gra'), el('p', null, 'Wybierz wielkość mapy. Obecna osada zostanie zastąpiona, więc w razie czego najpierw wyeksportuj zapis.'), c);
 }
 $('menuBtn').onclick = showMenu;

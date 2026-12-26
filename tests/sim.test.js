@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { setPaused, startUpgrade, stock, trade, canTrade, MAP_SIZES, seasonOf, canFillOrder, fillOrder, planRoad, moveBuilding, canMove, prodRate, research, canResearch, canUpgrade, startRaid, setPeace, EVENTS, canAcceptEvent, resolveEvent, canSendTrip, sendTrip, bridgeCost, charmOf, newGame, tick, place, canPlace, GOALS, placeRoad, removeAt, serialize, deserialize, hqOf, housingOf, idx, W, H, findPath } from '../js/sim.js';
+import { setPaused, startUpgrade, stock, trade, canTrade, MAP_SIZES, seasonOf, canFillOrder, fillOrder, planRoad, SCENARIOS, moveBuilding, canMove, prodRate, research, canResearch, canUpgrade, startRaid, setPeace, EVENTS, canAcceptEvent, resolveEvent, canSendTrip, sendTrip, bridgeCost, charmOf, newGame, tick, place, canPlace, GOALS, placeRoad, removeAt, serialize, deserialize, hqOf, housingOf, idx, W, H, findPath } from '../js/sim.js';
 
 const DT = 1 / 30;
 const run = (s, seconds, ev = []) => { for (let i = 0; i < seconds * 30; i++) tick(s, DT, ev); return ev; };
@@ -523,4 +523,28 @@ test('przenoszenie budynku zachowuje poziom i zapasy, a praca rusza w nowym miej
   run(s, 150);
   assert.ok(wc.worker, 'pracownik wrócił'); assert.ok(stock(s, 'log') + (wc.out.log || 0) > before, 'drwal pracuje dalej');
   for (const b of s.buildings) for (const g in b.res) assert.ok(b.res[g] >= 0 && b.res[g] <= (b.out[g] || 0) + 1);
+});
+
+test('scenariusze: mapy są grywalne, cele i limity działają', () => {
+  for (const seed of [1, 2, 3, 4, 5, 6]) {
+    const s = newGame(seed, undefined, 'islands');
+    assert.equal(s.w, 64);
+    const land = s._reach.reduce((a, v) => a + v, 0), water = s.terrain.filter(v => v === 1).length;
+    assert.ok(land >= 60, `seed ${seed}: ląd przy magazynie ${land}`);
+    assert.ok(water > s.terrain.length * 0.35, `seed ${seed}: woda ${water}`);
+    assert.equal(deserialize(serialize(s)).terrain.join(), s.terrain.join());
+  }
+  const w = newGame(7, undefined, 'winter');
+  w.time = 301; assert.equal(seasonOf(w), 3); w.time = 151; assert.equal(seasonOf(w), 1);
+  const t = newGame(8, undefined, 'trader');
+  hqOf(t).out.food = 9000;
+  let ev = run(t, 5); assert.ok(!t.scenDone);
+  hqOf(t).out.coin = 25; ev = run(t, 2);
+  assert.ok(t.scenDone === 'win' && ev.some(e => e.k === 'scenWin'));
+  const t2 = newGame(8, undefined, 'trader'); hqOf(t2).out.food = 9000; t2.time = 2399;
+  ev = run(t2, 3); assert.ok(t2.scenDone === 'lost' && ev.some(e => e.k === 'scenLost'));
+  const sg = newGame(9, undefined, 'siege'); hqOf(sg).out.food = 9000;
+  ev = run(sg, 330);
+  assert.ok(ev.some(e => e.k === 'raid'), 'oblężenie: napad mimo 5 osadników');
+  assert.equal(newGame(10).scen, null);
 });

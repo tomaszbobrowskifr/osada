@@ -16,7 +16,20 @@ const wet = (state, i) => state.terrain[i] === 1 && !state.road[i];
 export const charmOf = (state) => state.buildings.reduce((a, b) => a + (b.built ? B[b.type].charm || 0 : 0), 0);
 const SEASON_LEN = 150;         // sekundy; rok to cztery pory
 export const SEASONS = ['Wiosna', 'Lato', 'Jesień', 'Zima'];
-export const seasonOf = (state) => Math.floor(state.time / SEASON_LEN) % 4;
+export const seasonOf = (state) => { const q = Math.floor(state.time / SEASON_LEN) % 4; return state.scen === 'winter' && q === 2 ? 3 : q; };
+// Scenariusze: gotowe wyzwania z własnym celem. Po wygranej lub przegranej gra toczy się dalej.
+export const SCENARIOS = {
+  islands: { n: 'Archipelag', d: 'Dużo wody, mało lądu. Sięgaj po kolejne wyspy mostami i zbuduj zamek.', goal: 'Zbuduj zamek na archipelagu', size: 64, water: 0.43, win: s => has(s, 'castle') },
+  winter: { n: 'Długa zima', d: 'Jesieni nie ma: zima trwa pół roku. Doprowadź osadę do 30 osadników.', goal: 'Osiągnij 30 osadników mimo długiej zimy', size: 48, win: s => s.settlers.length >= 30 },
+  trader: { n: 'Kupiecka fortuna', d: 'Zgromadź 25 monet przed końcem czwartego roku (40 minut gry).', goal: 'Zgromadź 25 monet', size: 48, limit: 2400, win: s => stock(s, 'coin') >= 25 },
+  siege: { n: 'Pod oblężeniem', d: 'Rabusie przychodzą od początku i często. Odeprzyj 4 napady z rzędu bez żadnej straty.', goal: 'Odeprzyj 4 napady z rzędu bez strat', size: 48, win: s => (s.cleanRaids || 0) >= 4 },
+};
+function updateScenario(state, ev) {
+  const sc = SCENARIOS[state.scen];
+  if (!sc || state.scenDone) return;
+  if (sc.win(state)) { state.scenDone = 'win'; state.scenTime = state.time; ev.push({ k: 'scenWin', id: state.scen }); }
+  else if (sc.limit && state.time > sc.limit) { state.scenDone = 'lost'; ev.push({ k: 'scenLost', id: state.scen }); }
+}
 const EAT_PERIOD = 60;           // sekundy na jedną porcję żywności na osadnika
 const GROW_PERIOD = 25;          // co ile sekund może przybyć osadnik
 const FIELD_GROW = 2.5;          // przyrost pola na sekundę (do 100)
@@ -210,13 +223,15 @@ function updateRaiders(state, dt, ev) {
   if (!state.raiders.length && state.raidOn) {
     state.raidOn = false; state.raidAt = state.time + 420 + Math.floor(rnd(state) * 240); state.raidWarned = false;
     state.raids = (state.raids || 0) + 1;
+    state.cleanRaids = state.raidStolen > 0 ? 0 : (state.cleanRaids || 0) + 1;
+    if (state.scen === 'siege') state.raidAt = state.time + 150 + Math.floor(rnd(state) * 60);
     ev.push({ k: 'raidEnd', stolen: state.raidStolen, beaten: state.raidBeaten });
   }
 }
 function scheduleRaids(state, ev) {
   if (state.peace || state.raidOn) return;
-  if (state.raidAt == null) state.raidAt = state.time + 480;
-  if (state.settlers.length < RAID_MIN_POP) { state.raidAt = Math.max(state.raidAt, state.time + 120); return; }
+  if (state.raidAt == null) state.raidAt = state.time + (state.scen === 'siege' ? 300 : 480);
+  if (state.scen !== 'siege' && state.settlers.length < RAID_MIN_POP) { state.raidAt = Math.max(state.raidAt, state.time + 120); return; }
   if (!state.raidWarned && state.time >= state.raidAt - 45) { state.raidWarned = true; ev.push({ k: 'raidSoon' }); }
   if (state.time >= state.raidAt && !startRaid(state, ev)) state.raidAt = state.time + 120;
 }
@@ -334,7 +349,7 @@ function genMap(s) {
     const edge = d > 0.8 ? (d - 0.8) * 2.5 : 0;
     const dc = Math.hypot(x - cx, y - cy);
     const e = fbm(x, y, seed) - edge;
-    if (x === 0 || y === 0 || x === W - 1 || y === H - 1 || (e < 0.34 && dc > 5)) { s.terrain[i] = 1; continue; }
+    if (x === 0 || y === 0 || x === W - 1 || y === H - 1 || (e < (s.water || 0.34) && dc > 5)) { s.terrain[i] = 1; continue; }
     if (dc <= 3) continue;
     if (fbm(x + 100, y + 100, seed + 31) > 0.56) s.tree[i] = 1;
     else if (noise(x / 2.5, y / 2.5, seed + 77) > 0.86) s.rock[i] = 10 + Math.floor(hash2(x, y, seed) * 8);
@@ -357,10 +372,11 @@ function genMap(s) {
   blob(cx + 6, cy + 9, 1, (i) => { s.gold[i] = 30; });
 }
 
-export function newGame(seed = (Math.random() * 2 ** 31) | 0, size = 48) {
+export function newGame(seed = (Math.random() * 2 ** 31) | 0, size = 48, scen = null) {
+  if (scen && SCENARIOS[scen]) size = SCENARIOS[scen].size;
   setDims(size, size);
   const s = {
-    v: 1, gv: GOALS_V, w: size, h: size, seed, rng: seed | 0, time: 0, nextId: 1,
+    v: 1, gv: GOALS_V, w: size, h: size, scen: SCENARIOS[scen] ? scen : null, water: SCENARIOS[scen]?.water || 0, seed, rng: seed | 0, time: 0, nextId: 1,
     terrain: mk(N), tree: mk(N), rock: mk(N), ore: mk(N), gold: mk(N), road: mk(N), field: mk(N), bld: mk(N),
     buildings: [], settlers: [], eat: 0, grow: 0, hungry: false, goal: 0, done: {}, raiders: [], tech: {}, know: 0, sec: 0, asg: 0,
   };
@@ -370,6 +386,8 @@ export function newGame(seed = (Math.random() * 2 ** 31) | 0, size = 48) {
   const hq = addBuilding(s, 'hq', cx, cy);
   hq.built = true;
   hq.out = { log: 0, plank: 24, stone: 12, grain: 0, flour: 0, food: 30, pig: 0, beer: 0, ore: 0, tool: 0, gold: 0, coin: 0 };
+  if (s.scen === 'islands') { hq.out.plank += 16; hq.out.stone += 10; }   // na pierwsze mosty
+  if (s.scen === 'siege') { hq.out.stone += 10; }                          // na pierwszą wieżę
   for (let i = 0; i < 5; i++) addSettler(s, cx + 0.5 + (i - 2) * 0.45, cy + 1.5);
   derive(s);
   return s;
@@ -918,6 +936,7 @@ function everySecond(state, ev) {
   if (state.stat && state.time - state.stat.t0 >= STAT_WIN) state.stat = { t0: state.time, cur: {}, prev: state.stat.cur };
   updateEvents(state, ev);
   scheduleRaids(state, ev);
+  updateScenario(state, ev);
   // las sam się powoli rozrasta (zimą nie)
   for (let k = 0; k < (se === 3 ? 0 : 12); k++) {
     const x = 1 + Math.floor(rnd(state) * (W - 2)), y = 1 + Math.floor(rnd(state) * (H - 2)), i = idx(x, y);
