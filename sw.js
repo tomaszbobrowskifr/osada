@@ -1,5 +1,5 @@
 // Gra działa bez internetu: najpierw sieć (żeby dostać nową wersję), a gdy jej nie ma, kopia z pamięci.
-const CACHE = 'osada-v4';
+const CACHE = 'osada-v5';
 const ASSETS = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'js/main.js', 'js/sim.js', 'js/render.js', 'js/defs.js',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 

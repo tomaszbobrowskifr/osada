@@ -1,6 +1,6 @@
 // Pętla gry, sterowanie dotykiem, interfejs i zapis.
 import * as sim from './sim.js';
-import { B, BUILD_ORDER, GOODS, GOOD_NAMES, upgCostOf, tradeCost, CASTLE_MAX } from './defs.js';
+import { B, BUILD_ORDER, CATS, GOODS, GOOD_NAMES, upgCostOf, tradeCost, CASTLE_MAX } from './defs.js';
 import { render, drawBuilding, drawGood, T } from './render.js';
 
 const SAVE_KEY = 'osada.save.v1';
@@ -68,10 +68,21 @@ addTool('road', 'Droga', (c) => {
   c.fillStyle = '#d3b27a'; c.beginPath(); c.roundRect(5.5, 14.5, 35, 13, 6.5); c.fill();
 });
 for (const t of BUILD_ORDER) addTool(t, B[t].short, (c) => drawBuilding(c, t, 23, 37, t === 'castle' ? 26 : 32, 0, t === 'castle' ? 4 : 1), B[t].cost);
+// zakładki z rodzajami budynków
+let cat = 0;
+function setCat(i) {
+  cat = i;
+  [...$('tabs').children].forEach((b, k) => b.classList.toggle('on', k === i));
+  for (const t of BUILD_ORDER) toolBtns[t].hidden = !CATS[i].types.includes(t);
+  $('bar').scrollLeft = 0;
+}
+CATS.forEach((c, i) => { const b = el('button', null, c.name); b.onclick = () => setCat(i); $('tabs').append(b); });
 addTool('remove', 'Wyburz', (c) => {
   c.strokeStyle = '#b5483a'; c.lineWidth = 5; c.lineCap = 'round';
   c.beginPath(); c.moveTo(14, 11); c.lineTo(32, 29); c.moveTo(32, 11); c.lineTo(14, 29); c.stroke();
 });
+
+setCat(0);
 
 function setTool(t) {
   ui.tool = t; ui.anchor = -1; ui.ghost = null; ui.plan = null;
@@ -142,9 +153,10 @@ function statusOf(b) {
   if (b.type === 'house') return [`Mieszka tu do ${b.lvl === 2 ? 7 : 4} osadników`, false];
   if (b.paused) return ['Praca wstrzymana', false];
   if (!b.worker) return ['Czeka na wolnego osadnika', true];
-  if (b.st === 'nores') return [{ woodcutter: 'Brak dorosłych drzew w zasięgu', quarry: 'Brak skał w zasięgu', farm: 'Brak miejsca na pola', forester: 'Brak miejsca na sadzonki', fisher: 'Brak brzegu wody w zasięgu', mine: 'Brak rudy w zasięgu' }[b.type], true];
+  if (b.st === 'nores') return [{ woodcutter: 'Brak dorosłych drzew w zasięgu', quarry: 'Brak skał w zasięgu', farm: 'Brak miejsca na pola', forester: 'Brak miejsca na sadzonki', fisher: 'Brak brzegu wody w zasięgu', mine: 'Brak rudy w zasięgu', goldmine: 'Brak złota w zasięgu' }[b.type], true];
   if (b.st === 'full') return ['Pełno: czeka na odbiór towaru', false];
   if (b.st === 'noinput') return [`Czeka na: ${GOOD_NAMES[d.proc.in]}`, false];
+  if (d.cheer && b.st === 'ok') return ['Goście piją piwo: osadnicy są zadowoleni', false];
   return ['Pracuje', false];
 }
 function select(id) {
@@ -311,7 +323,10 @@ function showHelp() {
       <li><b>Ludzie:</b> nowi osadnicy sami przybywają do magazynu, gdy w domach jest wolne miejsce i nie brakuje żywności. Każdy budynek produkcyjny potrzebuje jednego pracownika, reszta nosi towary.</li>
       <li><b>Ruda i narzędzia:</b> kopalnia wydobywa rudę ze złóż (ciemne skały z rudymi plamkami), kuźnia robi z niej narzędzia. Narzędziami ulepszysz budynek: stuknij go i wybierz „Ulepsz”. Ulepszony pracuje szybciej, a dom mieści 7 osób.</li>
       <li><b>Skład:</b> dodatkowy magazyn. Postaw go daleko od głównego, a tragarze będą mieli bliżej.</li>
-      <li><b>Targ:</b> wymienia nadwyżki: 4 sztuki dowolnego towaru za 1 inną, narzędzie za 10.</li>
+      <li><b>Mięso:</b> hodowla karmi świnie zbożem, rzeźnia robi z jednej trzy porcje żywności.</li>
+      <li><b>Piwo:</b> browar warzy je ze zboża. Karczma z zapasem piwa sprawia, że osadnicy chodzą szybciej, a nowi przybywają częściej.</li>
+      <li><b>Złoto:</b> kopalnia złota przy złożu (jasne skały ze złotymi plamkami) i mennica dają monety.</li>
+      <li><b>Targ:</b> wymienia nadwyżki: 4 sztuki dowolnego towaru za 1 inną, narzędzie za 10. Za monetę kupisz 1 towar, za 3 monety narzędzie.</li>
       <li><b>Zamek:</b> wielka budowla na koniec. Stawiasz go raz i rozbudowujesz w czterech etapach.</li>
       <li><b>Minimapa:</b> w prawym górnym rogu. Stuknij ją, żeby przeskoczyć w inne miejsce.</li>
       <li><b>Zapasy:</b> stuknij pasek u góry, żeby zobaczyć wszystkie towary.</li>
@@ -375,7 +390,7 @@ function showTrade() {
     }
     return row;
   };
-  const { give, get } = tradeSel, n = tradeCost(get);
+  const { give, get } = tradeSel, n = tradeCost(get, give);
   const ok = sim.canTrade(state, give, get);
   const go = btn(`Wymień ${n} × ${GOOD_NAMES[give]} na 1 × ${GOOD_NAMES[get]}`, () => { if (sim.trade(state, give, get)) { refreshHud(); showTrade(); } }, ok ? 'yes' : 'off');
   go.disabled = !ok;
@@ -399,6 +414,7 @@ function drawMini() {
     else if (state.tree[i]) put(i, 47, 116, 70);
     else if (state.rock[i]) put(i, 150, 156, 162);
     else if (state.ore[i]) put(i, 217, 119, 43);
+    else if (state.gold[i]) put(i, 255, 225, 60);
     else if (state.field[i]) put(i, 240, 197, 58);
     else put(i, 132, 182, 92);
   }

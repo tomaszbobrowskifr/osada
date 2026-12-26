@@ -1,6 +1,6 @@
 // Definicje towarów i budynków.
-export const GOODS = ['log', 'plank', 'stone', 'grain', 'flour', 'food', 'ore', 'tool'];
-export const GOOD_NAMES = { log: 'pnie', plank: 'deski', stone: 'kamień', food: 'żywność', grain: 'zboże', flour: 'mąka', ore: 'ruda', tool: 'narzędzia' };
+export const GOODS = ['log', 'plank', 'stone', 'grain', 'flour', 'food', 'pig', 'beer', 'ore', 'tool', 'gold', 'coin'];
+export const GOOD_NAMES = { log: 'pnie', plank: 'deski', stone: 'kamień', food: 'żywność', grain: 'zboże', flour: 'mąka', ore: 'ruda', tool: 'narzędzia', pig: 'świnie', beer: 'piwo', gold: 'złoto', coin: 'monety' };
 
 // Koszt ulepszenia budynku na poziom 2 (praca o 40% szybsza, dom mieści 7 osób).
 export const UPG_COST = { tool: 3, plank: 4 };
@@ -15,15 +15,28 @@ export const B = {
   fisher: { name: 'Chata rybaka', short: 'Rybak', cost: { plank: 3 }, radius: 4, worker: true, desc: 'Łowi ryby z brzegu. Najprostsze źródło żywności.' },
   mill: { name: 'Młyn', short: 'Młyn', cost: { plank: 4, stone: 3 }, worker: true, proc: { in: 'grain', out: 'flour', time: 6, n: 1 }, desc: 'Miele zboże na mąkę.' },
   bakery: { name: 'Piekarnia', short: 'Piekarnia', cost: { plank: 3, stone: 4 }, worker: true, proc: { in: 'flour', out: 'food', time: 6, n: 2 }, desc: 'Piecze chleb: z jednej mąki dwie porcje żywności.' },
-  mine: { name: 'Kopalnia rudy', short: 'Kopalnia', cost: { plank: 4, stone: 3 }, radius: 6, worker: true, desc: 'Wydobywa rudę ze złóż w okolicy.' },
+  mine: { name: 'Kopalnia rudy', short: 'Kopalnia', cost: { plank: 4, stone: 3 }, radius: 6, worker: true, digs: 'ore', desc: 'Wydobywa rudę ze złóż w okolicy.' },
   smithy: { name: 'Kuźnia', short: 'Kuźnia', cost: { plank: 3, stone: 5 }, worker: true, proc: { in: 'ore', out: 'tool', time: 14, n: 1 }, desc: 'Wykuwa z rudy narzędzia do ulepszania budynków.' },
   store: { name: 'Skład', short: 'Skład', cost: { plank: 6, stone: 4 }, store: true, desc: 'Dodatkowy magazyn. Tragarze noszą towary do najbliższego.' },
-  market: { name: 'Targ', short: 'Targ', cost: { plank: 5, stone: 3 }, desc: 'Kupcy wymieniają towary: 4 sztuki za 1, narzędzie za 10.' },
+  ranch: { name: 'Hodowla świń', short: 'Hodowla', cost: { plank: 4, stone: 2 }, worker: true, proc: { in: 'grain', out: 'pig', time: 12, n: 1 }, desc: 'Karmi świnie zbożem.' },
+  butcher: { name: 'Rzeźnia', short: 'Rzeźnia', cost: { plank: 3, stone: 3 }, worker: true, proc: { in: 'pig', out: 'food', time: 6, n: 3 }, desc: 'Z jednej świni robi trzy porcje żywności.' },
+  brewery: { name: 'Browar', short: 'Browar', cost: { plank: 4, stone: 4 }, worker: true, proc: { in: 'grain', out: 'beer', time: 10, n: 1 }, desc: 'Warzy piwo ze zboża.' },
+  tavern: { name: 'Karczma', short: 'Karczma', cost: { plank: 6, stone: 4 }, worker: true, cheer: true, proc: { in: 'beer', out: null, time: 40, n: 0 }, desc: 'Dopóki ma piwo, osadnicy chodzą o 20% szybciej, a nowi przybywają częściej.' },
+  goldmine: { name: 'Kopalnia złota', short: 'Złoto', cost: { plank: 5, stone: 4, tool: 2 }, radius: 6, worker: true, digs: 'gold', desc: 'Wydobywa złoto ze złóż w okolicy.' },
+  mint: { name: 'Mennica', short: 'Mennica', cost: { plank: 4, stone: 6, tool: 2 }, worker: true, proc: { in: 'gold', out: 'coin', time: 12, n: 1 }, desc: 'Bije monety ze złota. Za monety kupisz na targu wszystko.' },
+  market: { name: 'Targ', short: 'Targ', cost: { plank: 5, stone: 3 }, desc: 'Kupcy wymieniają towary: 4 sztuki za 1, narzędzie za 10. Za monetę dostaniesz 1 towar, za 3 monety narzędzie.' },
   castle: { name: 'Zamek', short: 'Zamek', cost: { plank: 15, stone: 25 }, housing: 4, desc: 'Wielka budowla osady. Rozbudowuj ją etapami aż do czwartego.' },
   house: { name: 'Dom', short: 'Dom', cost: { plank: 3, stone: 2 }, housing: 4, desc: 'Miejsce dla 4 nowych osadników.' },
 };
 
-export const BUILD_ORDER = ['woodcutter', 'sawmill', 'quarry', 'house', 'fisher', 'forester', 'farm', 'mill', 'bakery', 'mine', 'smithy', 'store', 'market', 'castle'];
+export const BUILD_ORDER = ['woodcutter', 'sawmill', 'quarry', 'forester', 'house', 'store',
+  'fisher', 'farm', 'mill', 'bakery', 'ranch', 'butcher', 'brewery', 'tavern',
+  'mine', 'smithy', 'goldmine', 'mint', 'market', 'castle'];
+export const CATS = [
+  { name: 'Podstawy', types: ['woodcutter', 'sawmill', 'quarry', 'forester', 'house', 'store'] },
+  { name: 'Żywność', types: ['fisher', 'farm', 'mill', 'bakery', 'ranch', 'butcher', 'brewery', 'tavern'] },
+  { name: 'Rzemiosło', types: ['mine', 'smithy', 'goldmine', 'mint', 'market', 'castle'] },
+];
 
 // Kolejne etapy rozbudowy zamku (z etapu 1 na 2, z 2 na 3, z 3 na 4).
 export const CASTLE_UP = { 1: { plank: 25, stone: 40, tool: 4 }, 2: { plank: 35, stone: 60, tool: 8 }, 3: { plank: 40, stone: 80, tool: 12 } };
@@ -38,4 +51,4 @@ export function upgCostOf(b) {
 }
 
 // Handel na targu: ile sztuk trzeba oddać za jedną sztukę towaru.
-export const tradeCost = (get) => (get === 'tool' ? 10 : 4);
+export const tradeCost = (get, give) => (give === 'coin' ? (get === 'tool' ? 3 : 1) : get === 'tool' ? 10 : 4);

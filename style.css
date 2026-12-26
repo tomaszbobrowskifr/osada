@@ -99,8 +99,11 @@ button { font: inherit; color: inherit; border: 0; cursor: pointer; touch-action
 #bar {
   display: flex; gap: 6px; overflow-x: auto; touch-action: pan-x; scrollbar-width: none;
   padding: 8px calc(var(--sr) + 8px) calc(var(--sb) + 8px) calc(var(--sl) + 8px);
-  background: linear-gradient(#3b2a16d9, #3b2a16f2); border-top: 2px solid #20150a;
+  background: linear-gradient(#3b2a16d9, #3b2a16f2);
 }
+#tabs { display: flex; gap: 6px; padding: 6px calc(var(--sr) + 8px) 0 calc(var(--sl) + 8px); background: #3b2a16d9; border-top: 2px solid #20150a; }
+#tabs button { flex: 1; padding: 6px 4px; border-radius: 9px; background: var(--wood2); color: var(--paper); font-size: 13px; font-weight: 700; border: 1px solid #7a5a34; }
+#tabs button.on { background: var(--gold); color: var(--wood); border-color: var(--gold); }
 #bar::-webkit-scrollbar { display: none; }
 #bar button {
   flex: 0 0 auto; width: 78px; padding: 4px 2px 5px; border-radius: 11px; background: var(--paper);

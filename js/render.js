@@ -53,6 +53,23 @@ export function drawGood(ctx, g, x, y, s) {
     ctx.fillStyle = '#8a5a2b'; ctx.fillRect(-1.3, -3, 2.6, 11); ctx.strokeRect(-1.3, -3, 2.6, 11);
     ctx.fillStyle = '#aeb5bc'; ctx.fillRect(-5.5, -7, 11, 5); ctx.strokeRect(-5.5, -7, 11, 5);
     ctx.restore();
+  } else if (g === 'pig') {
+    ell(ctx, 0, 1, 6.5, 4.5, '#f2a7b0'); ctx.stroke();
+    ell(ctx, 5.5, 0, 2.6, 2.4, '#f7bcc3'); ctx.stroke();
+    poly(ctx, [-2, -3, 0, -6.5, 2, -3], '#e58a96', OUT);
+    ctx.fillStyle = OUT; ctx.fillRect(-4, 5, 1.6, 2.5); ctx.fillRect(2, 5, 1.6, 2.5); ctx.fillRect(5, -0.8, 1, 1);
+  } else if (g === 'beer') {
+    ctx.fillStyle = '#e2a53a'; ctx.fillRect(-5, -3, 8, 9); ctx.strokeRect(-5, -3, 8, 9);
+    ctx.beginPath(); ctx.arc(4, 1.5, 3, -1.3, 1.3); ctx.stroke();
+    ell(ctx, -3, -4, 2.4, 2, '#fff8e6'); ctx.stroke(); ell(ctx, 1, -4.4, 2.6, 2.2, '#fff8e6'); ctx.stroke();
+  } else if (g === 'gold') {
+    poly(ctx, [-7, 4, -5, -2, -1, -5, 3, -1, 2, 5], '#f2c230', OUT);
+    poly(ctx, [1, 5, 2, -1, 6, -2, 7, 4], '#e0a91f', OUT);
+    poly(ctx, [-4, -1, -1, -4, 1, -2], '#fff1a8');
+  } else if (g === 'coin') {
+    ell(ctx, 1.5, 1.5, 5.5, 5.5, '#c9931a'); ctx.stroke();
+    ell(ctx, -0.5, -0.5, 5.5, 5.5, '#f2c230'); ctx.stroke();
+    ctx.strokeStyle = '#a9791f'; ctx.beginPath(); ctx.arc(-0.5, -0.5, 3, 0, 6.2832); ctx.stroke();
   } else if (g === 'pop') {
     ctx.fillStyle = '#3f6fb5'; ctx.beginPath(); ctx.roundRect(-4, -1, 8, 8, 2); ctx.fill(); ctx.stroke();
     ell(ctx, 0, -4, 3.2, 3.2, '#f0c9a0'); ctx.stroke();
@@ -161,6 +178,46 @@ export function drawBuilding(ctx, type, cx, by, u, t = 0, lvl = 1) {
       ctx.fillStyle = '#5a3a1c'; ctx.fillRect(-5, -9, 10, 9);
       ctx.fillStyle = '#e8c07a'; ctx.strokeStyle = OUT; ctx.fillRect(9, -5, 5, 5); ctx.strokeRect(9, -5, 5, 5); ctx.fillRect(14, -4, 4, 4); ctx.strokeRect(14, -4, 4, 4);
       break;
+    case 'ranch':
+      box(ctx, 15, 9, '#a9825a', 7, '#b5483a', 2);
+      ctx.translate(-3, 0); door(ctx, 0, 5, 6); ctx.translate(3, 0);
+      ctx.strokeStyle = '#8a5a2b'; ctx.lineWidth = 1.2; ctx.beginPath();
+      ctx.moveTo(8, -6); ctx.lineTo(8, 0); ctx.moveTo(13, -6); ctx.lineTo(13, 0); ctx.moveTo(18, -6); ctx.lineTo(18, 0); ctx.moveTo(8, -4.5); ctx.lineTo(18, -4.5); ctx.moveTo(8, -1.8); ctx.lineTo(18, -1.8); ctx.stroke();
+      ell(ctx, 13, -2.6, 3.2, 2.2, '#f2a7b0'); ctx.strokeStyle = OUT; ctx.lineWidth = 0.7; ctx.stroke();
+      break;
+    case 'butcher':
+      box(ctx, 18, 11, '#ead9c4', 9, '#8f2f2f');
+      door(ctx, -4);
+      ctx.fillStyle = '#f3e6c8'; ctx.fillRect(1, -9, 7, 6); ctx.strokeStyle = OUT; ctx.lineWidth = 1; ctx.strokeRect(1, -9, 7, 6);
+      ell(ctx, 3.2, -5.5, 1.1, 2, '#c7524a'); ell(ctx, 5.8, -5.5, 1.1, 2, '#c7524a');
+      break;
+    case 'brewery':
+      box(ctx, 20, 12, '#c8a56e', 8, '#6b4a2b', 2);
+      door(ctx, -5);
+      ell(ctx, 4, -5, 4.5, 4.5, '#a9723a'); ctx.strokeStyle = OUT; ctx.lineWidth = 1; ctx.stroke();
+      ctx.strokeStyle = '#5a3a1c'; ctx.beginPath(); ctx.arc(4, -5, 2.6, 0, 6.2832); ctx.moveTo(-0.5, -5); ctx.lineTo(8.5, -5); ctx.stroke();
+      break;
+    case 'tavern':
+      ctx.fillStyle = '#8c6a4a'; ctx.fillRect(-9, -25, 4, 9); ctx.strokeStyle = OUT; ctx.lineWidth = 1; ctx.strokeRect(-9, -25, 4, 9);
+      box(ctx, 24, 13, '#efe0bd', 10, '#7a4a2b', 2);
+      ctx.strokeStyle = '#7a4a2b'; ctx.lineWidth = 1.3; ctx.beginPath(); ctx.moveTo(-12, -7); ctx.lineTo(12, -7); ctx.moveTo(-6, -13); ctx.lineTo(-6, 0); ctx.moveTo(6, -13); ctx.lineTo(6, 0); ctx.stroke();
+      door(ctx, 0, 6, 8); win(ctx, -9, -4); 
+      ctx.strokeStyle = OUT; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(12, -11); ctx.lineTo(17, -11); ctx.stroke();
+      ctx.fillStyle = '#e2a53a'; ctx.fillRect(14, -10.5, 4, 5); ctx.strokeRect(14, -10.5, 4, 5); ell(ctx, 16, -10.8, 2.2, 1.2, '#fff8e6');
+      break;
+    case 'goldmine':
+      poly(ctx, [-15, 0, -10, -13, -2, -18, 8, -15, 15, 0], '#8c8377', OUT);
+      poly(ctx, [-7, -11, -2, -16, 4, -13, -3, -9], '#a59c90');
+      ctx.fillStyle = '#20150a'; ctx.beginPath(); ctx.moveTo(-5, 0); ctx.lineTo(-5, -7); ctx.arc(0, -7, 5, 3.1416, 0); ctx.lineTo(5, 0); ctx.fill();
+      ctx.strokeStyle = '#8a5a2b'; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.moveTo(-6, 0); ctx.lineTo(-6, -10); ctx.lineTo(6, -10); ctx.lineTo(6, 0); ctx.stroke();
+      for (const [x, y] of [[10, -4], [-10, -5], [8, -10], [-11, -1]]) ell(ctx, x, y, 1.6, 1.3, '#f2c230');
+      break;
+    case 'mint':
+      box(ctx, 20, 12, '#cfc6b4', 8, '#5c6f5a', 2);
+      ctx.fillStyle = '#b9b0a0'; ctx.fillRect(-9, -12, 2.5, 12); ctx.fillRect(6.5, -12, 2.5, 12);
+      door(ctx, 0, 5, 7);
+      ell(ctx, 0, -15.5, 3.2, 3.2, '#f2c230'); ctx.strokeStyle = OUT; ctx.lineWidth = 0.9; ctx.stroke();
+      break;
     case 'market':
       ctx.fillStyle = '#8a5a2b'; ctx.fillRect(-12, -14, 1.8, 14); ctx.fillRect(10.2, -14, 1.8, 14);
       ctx.fillStyle = '#c9a66b'; ctx.fillRect(-12, -6, 24, 6); ctx.strokeStyle = OUT; ctx.lineWidth = 1; ctx.strokeRect(-12, -6, 24, 6);
@@ -228,13 +285,13 @@ function drawTree(ctx, x, y, v, young) {
   }
   ctx.restore();
 }
-function drawOre(ctx, x, y, amt) {
-  const px = x * T + T / 2, py = y * T + T - 6, s = 0.6 + Math.min(1, amt / 14) * 0.45;
+function drawOre(ctx, x, y, amt, gold) {
+  const px = x * T + T / 2, py = y * T + T - 6, s = 0.6 + Math.min(1, amt / 20) * 0.45;
   ctx.save(); ctx.translate(px, py); ctx.scale(s, s);
   ell(ctx, 0, 2, 13, 4, 'rgba(0,0,0,.2)');
-  poly(ctx, [-13, 2, -9, -9, -1, -13, 7, -10, 13, 2], '#5b4a44', '#2e2420');
-  poly(ctx, [-8, -7, -1, -12, 3, -8, -4, -4], '#76625a');
-  for (const [ox, oy] of [[-6, -2], [1, -5], [6, -3], [-1, 0], [8, 0]]) ell(ctx, ox, oy, 2, 1.5, '#d9772b');
+  poly(ctx, [-13, 2, -9, -9, -1, -13, 7, -10, 13, 2], gold ? '#8c8377' : '#5b4a44', '#2e2420');
+  poly(ctx, [-8, -7, -1, -12, 3, -8, -4, -4], gold ? '#a59c90' : '#76625a');
+  for (const [ox, oy] of [[-6, -2], [1, -5], [6, -3], [-1, 0], [8, 0]]) ell(ctx, ox, oy, 2, 1.5, gold ? '#f2c230' : '#d9772b');
   ctx.restore();
 }
 function drawRock(ctx, x, y, amt) {
@@ -246,7 +303,7 @@ function drawRock(ctx, x, y, amt) {
   poly(ctx, [3, 2, 5, -6, 11, -4, 12, 2], '#a3a9ae', '#4d5257');
   ctx.restore();
 }
-const TUNIC = { woodcutter: '#4f7a3a', forester: '#2f6b45', sawmill: '#8a5a2b', quarry: '#7d848a', farm: '#c9a227', fisher: '#3f78a8', mill: '#e8dcc0', bakery: '#f4efe2', mine: '#5b4a44', smithy: '#3b3b3b' };
+const TUNIC = { woodcutter: '#4f7a3a', forester: '#2f6b45', sawmill: '#8a5a2b', quarry: '#7d848a', farm: '#c9a227', fisher: '#3f78a8', mill: '#e8dcc0', bakery: '#f4efe2', mine: '#5b4a44', smithy: '#3b3b3b', ranch: '#e58a96', butcher: '#8f2f2f', brewery: '#a9723a', tavern: '#7a4a2b', goldmine: '#c9931a', mint: '#5c6f5a' };
 function drawSettler(ctx, state, s, t) {
   const px = s.x * T, py = s.y * T + 4;
   const moving = s.path && s.path.length > 0;
@@ -366,6 +423,7 @@ export function render(ctx, state, cam, vw, vh, ui, now) {
       if (tree[i]) drawTree(ctx, x, y, hash2(x, y, 9), tree[i] > 1);
       else if (rock[i]) drawRock(ctx, x, y, rock[i]);
       else if (state.ore[i]) drawOre(ctx, x, y, state.ore[i]);
+      else if (state.gold[i]) drawOre(ctx, x, y, state.gold[i], true);
       else if (bld[i]) {
         const b = getB(state, bld[i]), cx = x * T + T / 2, by = y * T + T - 4;
         if (!b) continue;

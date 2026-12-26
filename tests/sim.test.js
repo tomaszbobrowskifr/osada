@@ -260,3 +260,35 @@ test('większe mapy: nowa gra, zapis i wczytanie zachowują rozmiar', () => {
   }
   newGame(1, 48);
 });
+
+test('nowe łańcuchy: mięso, piwo z karczmą, złoto i monety', () => {
+  const { s, cx, cy, put } = setup(1212);
+  const hq = hqOf(s); Object.assign(hq.out, { plank: 200, stone: 200, tool: 10, food: 800, grain: 60 });
+  for (let i = 0; i < 5; i++) put('house', cx + 3 + i, cy - 3);
+  const ra = put('ranch', cx - 2, cy + 2), bu = put('butcher', cx + 2, cy + 2), br = put('brewery', cx - 2, cy + 4), ta = put('tavern', cx + 2, cy + 4);
+  const gm = put('goldmine', cx + 5, cy + 7), mi = put('mint', cx + 3, cy + 6);
+  let meat = false, cheer = false;
+  for (let i = 0; i < 900; i++) { run(s, 1); if ((bu.out.food || 0) > 0) meat = true; if (s.cheer > s.time) cheer = true; }
+  for (const b of [ra, bu, br, ta, gm, mi]) assert.ok(b.built, b.type);
+  assert.ok(meat, 'rzeźnia dała żywność');
+  assert.ok(cheer, 'karczma z piwem cieszy osadników');
+  assert.ok(stock(s, 'coin') + (mi.out.coin || 0) > 0, 'mennica wybiła monety');
+  assert.equal(ta.out.null, undefined);
+  put('market', cx - 4, cy - 3); hq.out.coin = 5;
+  run(s, 200);
+  const tools = stock(s, 'tool');
+  assert.ok(trade(s, 'coin', 'stone')); assert.ok(trade(s, 'coin', 'tool'));
+  assert.equal(stock(s, 'tool'), tools + 1);
+});
+
+test('stary zapis bez złota dostaje złoża, a ruda zostaje nietknięta', () => {
+  const { s } = setup(11);
+  const raw = JSON.parse(serialize(s));
+  delete raw.gold;
+  const ore = raw.ore.slice();
+  const old = deserialize(JSON.stringify(raw));
+  assert.deepEqual(old.ore, ore);
+  assert.ok(old.gold.filter(v => v > 0).length >= 3);
+  for (let i = 0; i < old.gold.length; i++) if (old.gold[i]) assert.ok(!old.ore[i] && !old.bld[i] && !old.tree[i] && !old.rock[i] && old.terrain[i] === 0);
+  run(old, 10);
+});
