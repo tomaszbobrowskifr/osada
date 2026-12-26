@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { setPaused, startUpgrade, stock, trade, canTrade, MAP_SIZES, seasonOf, canFillOrder, fillOrder, newGame, tick, place, canPlace, placeRoad, removeAt, serialize, deserialize, hqOf, housingOf, idx, W, H, findPath } from '../js/sim.js';
+import { setPaused, startUpgrade, stock, trade, canTrade, MAP_SIZES, seasonOf, canFillOrder, fillOrder, planRoad, bridgeCost, charmOf, newGame, tick, place, canPlace, placeRoad, removeAt, serialize, deserialize, hqOf, housingOf, idx, W, H, findPath } from '../js/sim.js';
 
 const DT = 1 / 30;
 const run = (s, seconds, ev = []) => { for (let i = 0; i < seconds * 30; i++) tick(s, DT, ev); return ev; };
@@ -326,4 +326,58 @@ test('zlecenia kupców: pojawiają się przy targu, płacą monetami, wygasają 
   const ev2 = run(s, 600);
   assert.ok(ev2.some(e => e.k === 'order') && ev2.some(e => e.k === 'orderGone'), 'nowe zlecenie przyszło i wygasło');
   assert.equal(stock(s, 'coin'), coin);
+});
+
+test('most: droga przez wodę kosztuje deski, otwiera drugi brzeg i nie da się go zburzyć, gdy jest jedynym dojściem', () => {
+  const { s } = setup(5);
+  // szukamy lądu, do którego osadnicy nie dochodzą, i najbliższego mu pola osiągalnego
+  let far = -1, nearI = -1, best = 1e9;
+  for (let i = 0; i < s.terrain.length && far < 0; i++) {
+    const x = i % W, y = (i / W) | 0;
+    if (s.terrain[i] !== 0 || s._reach[i] || s.rock[i] || s.ore[i] || s.gold[i]) continue;
+    for (let j = 0; j < s.terrain.length; j++) {
+      if (!s._reach[j] || s.terrain[j] !== 0 || s.rock[j] || s.ore[j] || s.gold[j] || s.bld[j]) continue;
+      const d = Math.abs((j % W) - x) + Math.abs(((j / W) | 0) - y);
+      if (d < best) { best = d; nearI = j; }
+    }
+    if (best < 12) far = i; else best = 1e9;
+  }
+  assert.ok(far >= 0, 'mapa ma niedostępny ląd blisko brzegu');
+  assert.equal(findPath(s, nearI, far), null);
+  const plan = planRoad(s, nearI, far), cost = bridgeCost(s, plan);
+  assert.ok(plan && cost >= 2);
+  const hq = hqOf(s);
+  hq.out.plank = cost - 1;
+  assert.equal(placeRoad(s, nearI, far), -2);
+  hq.out.plank = cost + 3;
+  assert.ok(placeRoad(s, nearI, far) > 0);
+  assert.equal(hq.out.plank, 3);
+  assert.ok(s._reach[far] && findPath(s, nearI, far));
+  const bridge = plan.find(i => s.terrain[i] === 1);
+  assert.equal(removeAt(s, bridge % W, (bridge / W) | 0), 'bridge');
+  assert.ok(!s._reach[far]);
+  hq.out.plank = 50; placeRoad(s, nearI, far);
+  const b = place(s, 'garden', far % W, (far / W) | 0);
+  assert.ok(b);
+  const bridge2 = s.terrain.findIndex((v, i) => v === 1 && s.road[i]);
+  assert.equal(removeAt(s, bridge2 % W, (bridge2 / W) | 0), 'needed');
+  assert.equal(s.road[bridge2], 1);
+  const back = deserialize(serialize(s));
+  assert.ok(back._reach[far]);
+  run(s, 120);
+  assert.ok(b.built, 'osadnicy przeszli przez most i zbudowali');
+});
+
+test('ozdoby dodają uroku, a urok przyspiesza przybywanie osadników', () => {
+  const grow = (decor) => {
+    const { s, cx, cy, put } = setup(9);
+    const hq = hqOf(s); Object.assign(hq.out, { plank: 100, stone: 100, food: 900, coin: 10 });
+    for (let i = 0; i < 4; i++) put('house', cx - 3 + i * 2, cy - 3);
+    if (decor) { put('well', cx - 2, cy + 2); put('garden', cx, cy + 3); put('statue', cx + 2, cy + 2); put('garden', cx + 3, cy + 3); }
+    run(s, 300);
+    return [s.settlers.length, charmOf(s)];
+  };
+  const [p0, c0] = grow(false), [p1, c1] = grow(true);
+  assert.equal(c0, 0); assert.equal(c1, 6);
+  assert.ok(p1 > p0, `z ozdobami ${p1}, bez ${p0}`);
 });

@@ -133,8 +133,9 @@ function updateHint() {
       mk('Postaw', () => { const g = ui.ghost; const b = sim.place(state, g.type, g.x, g.y); setTool(null); if (b) { select(b.id); sfx('place'); } }, 'yes'),
       mk('Anuluj', () => setTool(null)));
   } else if (ui.plan) {
-    hint.replaceChildren('Zbudować tę drogę?',
-      mk('Zbuduj', () => { const p = ui.plan; sim.placeRoad(state, p[0], p[p.length - 1]); ui.anchor = p[p.length - 1]; ui.plan = null; updateHint(); }, 'yes'),
+    const bc = sim.bridgeCost(state, ui.plan);
+    hint.replaceChildren(bc ? `Zbudować drogę z mostem za ${bc} desek?` : 'Zbudować tę drogę?',
+      mk('Zbuduj', () => { const p = ui.plan; if (sim.placeRoad(state, p[0], p[p.length - 1]) === -2) { sfx('error'); return toast(`Na most potrzeba ${bc} desek w magazynie`); } sfx('place'); ui.anchor = p[p.length - 1]; ui.plan = null; updateHint(); }, 'yes'),
       mk('Anuluj', () => { ui.plan = null; ui.anchor = -1; updateHint(); }));
   } else {
     const text = t === 'road' ? (ui.anchor < 0 ? 'Stuknij początek drogi' : 'Stuknij koniec drogi')
@@ -270,7 +271,9 @@ function tap(sx, sy) {
       if (b.type === 'hq') return toast('Magazynu głównego nie można wyburzyć');
       if (!confirm(`Wyburzyć: ${B[b.type].name}?`)) return;
     }
-    if (!sim.removeAt(state, x, y)) toast('Tu nie ma nic do usunięcia');
+    const r = sim.removeAt(state, x, y);
+    if (!r) toast('Tu nie ma nic do usunięcia');
+    else if (r === 'needed') { sfx('error'); toast('Ten most to jedyne dojście do budynków lub osadników'); }
   } else if (t) {
     const r = sim.canPlace(state, t, x, y);
     if (!r.ok) { sfx('error'); return toast(r.why); }
@@ -367,6 +370,8 @@ function showHelp() {
       <li><b>Złoto:</b> kopalnia złota przy złożu (jasne skały ze złotymi plamkami) i mennica dają monety.</li>
       <li><b>Targ:</b> wymienia nadwyżki: 4 sztuki dowolnego towaru za 1 inną, narzędzie za 10. Za monetę kupisz 1 towar, za 3 monety narzędzie.</li>
       <li><b>Zamek:</b> wielka budowla na koniec. Stawiasz go raz i rozbudowujesz w czterech etapach.</li>
+      <li><b>Mosty:</b> drogę można poprowadzić przez wodę. Każde pole mostu kosztuje 2 deski. Most otwiera dostęp do wysp i drugiego brzegu.</li>
+      <li><b>Ozdoby:</b> studnia, klomb i pomnik dodają osadzie uroku. Im więcej uroku (do 8), tym częściej przybywają nowi osadnicy.</li>
       <li><b>Zlecenia kupców:</b> gdy stoi targ, kupcy co jakiś czas proszą o partię towaru i płacą monetami. Zlecenie widać pod celem.</li>
       <li><b>Pory roku:</b> zmieniają się co 2,5 minuty. Zimą pola nie rosną, a ryby biorą gorzej, więc zrób zapas żywności.</li>
       <li><b>Minimapa:</b> w prawym górnym rogu. Stuknij ją, żeby przeskoczyć w inne miejsce.</li>
@@ -425,6 +430,8 @@ $('order').onclick = showOrder;
 function showStock() {
   const workers = state.settlers.filter(s => s.bid).length, busy = state.settlers.filter(s => !s.bid && s.task && s.task.k !== 'wander').length;
   const people = el('p', null, `Osadnicy: ${state.settlers.length}. Pracownicy: ${workers}, noszą lub budują: ${busy}, wolni: ${state.settlers.length - workers - busy}.`);
+  const charm = sim.charmOf(state);
+  people.append(` Urok osady: ${charm}${charm >= sim.CHARM_MAX ? ' (najwyższy)' : ''}. Im większy, tym częściej przybywają nowi osadnicy.`);
   const trouble = state.buildings.filter(b => b.built && B[b.type].worker && !b.paused && (!b.worker || b.st === 'nores'));
   const tl = el('div', 'col');
   if (trouble.length) tl.append(el('p', null, 'Budynki z kłopotem (stuknij, żeby zobaczyć):'));
@@ -469,7 +476,7 @@ function drawMini() {
   const winter = sim.seasonOf(state) === 3;
   const put = (i, r, g, b) => { d[i * 4] = r; d[i * 4 + 1] = g; d[i * 4 + 2] = b; d[i * 4 + 3] = 255; };
   for (let i = 0; i < w * h; i++) {
-    if (state.terrain[i] === 1) put(i, 79, 147, 196);
+    if (state.terrain[i] === 1) state.road[i] ? put(i, 176, 138, 85) : put(i, 79, 147, 196);
     else if (state.bld[i]) put(i, 181, 72, 58);
     else if (state.road[i]) put(i, 211, 178, 122);
     else if (state.tree[i]) put(i, 47, 116, 70);

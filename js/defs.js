@@ -26,16 +26,20 @@ export const B = {
   mint: { name: 'Mennica', short: 'Mennica', cost: { plank: 4, stone: 6, tool: 2 }, worker: true, proc: { in: 'gold', out: 'coin', time: 12, n: 1 }, desc: 'Bije monety ze złota. Za monety kupisz na targu wszystko.' },
   market: { name: 'Targ', short: 'Targ', cost: { plank: 5, stone: 3 }, desc: 'Kupcy wymieniają towary: 4 sztuki za 1, narzędzie za 10. Za monetę dostaniesz 1 towar, za 3 monety narzędzie.' },
   castle: { name: 'Zamek', short: 'Zamek', cost: { plank: 15, stone: 25 }, housing: 4, desc: 'Wielka budowla osady. Rozbudowuj ją etapami aż do czwartego.' },
+  well: { name: 'Studnia', short: 'Studnia', cost: { stone: 3 }, charm: 1, desc: 'Ozdoba. Dodaje 1 punkt uroku osady.' },
+  garden: { name: 'Klomb', short: 'Klomb', cost: { plank: 1 }, charm: 1, desc: 'Ozdoba. Dodaje 1 punkt uroku osady.' },
+  statue: { name: 'Pomnik', short: 'Pomnik', cost: { stone: 6, coin: 2 }, charm: 3, desc: 'Ozdoba za kamień i monety. Dodaje 3 punkty uroku osady.' },
   house: { name: 'Dom', short: 'Dom', cost: { plank: 3, stone: 2 }, housing: 4, desc: 'Miejsce dla 4 nowych osadników.' },
 };
 
 export const BUILD_ORDER = ['woodcutter', 'sawmill', 'quarry', 'forester', 'house', 'store',
   'fisher', 'farm', 'mill', 'bakery', 'ranch', 'butcher', 'brewery', 'tavern',
-  'mine', 'smithy', 'goldmine', 'mint', 'market', 'castle'];
+  'mine', 'smithy', 'goldmine', 'mint', 'market', 'castle', 'well', 'garden', 'statue'];
 export const CATS = [
   { name: 'Podstawy', types: ['woodcutter', 'sawmill', 'quarry', 'forester', 'house', 'store'] },
   { name: 'Żywność', types: ['fisher', 'farm', 'mill', 'bakery', 'ranch', 'butcher', 'brewery', 'tavern'] },
   { name: 'Rzemiosło', types: ['mine', 'smithy', 'goldmine', 'mint', 'market', 'castle'] },
+  { name: 'Ozdoby', types: ['well', 'garden', 'statue'] },
 ];
 
 // Kolejne etapy rozbudowy zamku (z etapu 1 na 2, z 2 na 3, z 3 na 4).

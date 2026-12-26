@@ -8,7 +8,11 @@ export const MAP_SIZES = [48, 64, 80];
 export const CAP = 4;            // ile towaru mieści się w budynku produkcyjnym
 const BUILD_TIME = 6;            // sekundy pracy budowniczego
 const PROC_IN = 3;             // ile surowca czeka w budynku przetwórczym
-const GOALS_V = 6;
+const GOALS_V = 7;
+export const BRIDGE_COST = 2;    // deski za każde pole mostu
+export const CHARM_MAX = 8;      // tyle uroku najbardziej przyspiesza przybywanie osadników
+const wet = (state, i) => state.terrain[i] === 1 && !state.road[i];
+export const charmOf = (state) => state.buildings.reduce((a, b) => a + (b.built ? B[b.type].charm || 0 : 0), 0);
 const SEASON_LEN = 150;         // sekundy; rok to cztery pory
 export const SEASONS = ['Wiosna', 'Lato', 'Jesień', 'Zima'];
 export const seasonOf = (state) => Math.floor(state.time / SEASON_LEN) % 4;
@@ -42,6 +46,7 @@ export const GOALS = [
   { t: 'Postaw browar i karczmę', f: s => has(s, 'brewery') && has(s, 'tavern') },
   { t: 'Postaw kopalnię złota i mennicę', f: s => has(s, 'goldmine') && has(s, 'mint') },
   { t: 'Zrealizuj 3 zlecenia kupców', f: s => (s.ordersDone || 0) >= 3 },
+  { t: 'Upiększ osadę: zdobądź 6 punktów uroku', f: s => charmOf(s) >= 6 },
   { t: 'Osiągnij 40 osadników', f: s => s.settlers.length >= 40 },
   { t: 'Zbuduj zamek', f: s => has(s, 'castle') },
   { t: 'Rozbuduj zamek do czwartego etapu', f: s => s.buildings.some(b => b.type === 'castle' && b.lvl >= 4) },
@@ -150,8 +155,8 @@ function derive(state) {
       const nx = x + dx, ny = y + dy;
       if (!inMap(nx, ny)) continue;
       const j = idx(nx, ny);
-      if (reach[j] || state.terrain[j] === 1) continue;
-      if (dx && dy && (state.terrain[idx(nx, y)] === 1 || state.terrain[idx(x, ny)] === 1)) continue;
+      if (reach[j] || wet(state, j)) continue;
+      if (dx && dy && (wet(state, idx(nx, y)) || wet(state, idx(x, ny)))) continue;
       reach[j] = 1; q.push(j);
     }
   }
@@ -305,7 +310,7 @@ function astar(state, from, to, cost, diag) {
       if (closed[j]) continue;
       const c = cost(j);
       if (c === Infinity) continue;
-      if (dx && dy && (state.terrain[idx(nx, y)] === 1 || state.terrain[idx(x, ny)] === 1)) continue;
+      if (dx && dy && (wet(state, idx(nx, y)) || wet(state, idx(x, ny)))) continue;
       const ng = g[cur] + c * DIRS[k][2];
       if (ng < g[j]) { g[j] = ng; came[j] = cur; push(ng + hfn(nx, ny), j); }
     }
@@ -314,9 +319,9 @@ function astar(state, from, to, cost, diag) {
 }
 
 export function findPath(state, from, to) {
-  if (state.terrain[from] === 1 || state.terrain[to] === 1) return null;
+  if (wet(state, from) || wet(state, to)) return null;
   return astar(state, from, to, (j) => {
-    if (state.terrain[j] === 1) return Infinity;
+    if (wet(state, j)) return Infinity;
     if (state.road[j]) return 1;
     if (state.bld[j]) return j === to ? 2 : 5;
     if (state.tree[j] || state.rock[j] || state.field[j] || state.ore[j] || state.gold[j]) return 3.5;
@@ -326,8 +331,11 @@ export function findPath(state, from, to) {
 
 // ---------- akcje gracza ----------
 export function canRoadTile(state, i) {
-  return state.terrain[i] === 0 && !state.bld[i] && !state.rock[i] && !state.ore[i] && !state.gold[i] && !!state._reach[i];
+  if (state.terrain[i] === 1) { const x = i % W, y = (i / W) | 0; return x > 0 && y > 0 && x < W - 1 && y < H - 1; }   // most
+  return !state.bld[i] && !state.rock[i] && !state.ore[i] && !state.gold[i];
 }
+/** Ile desek kosztują nowe pola mostu na trasie. */
+export const bridgeCost = (state, tiles) => tiles.filter(i => state.terrain[i] === 1 && !state.road[i]).length * BRIDGE_COST;
 export function canPlace(state, type, x, y) {
   if (!inMap(x, y)) return { ok: false, why: 'Poza mapą' };
   const i = idx(x, y);
@@ -345,14 +353,18 @@ export function place(state, type, x, y) {
   state.tree[i] = 0; state.field[i] = 0; state.road[i] = 0;
   return addBuilding(state, type, x, y);
 }
-/** Buduje drogę od pola a do pola b. Zwraca liczbę nowych odcinków lub -1, gdy się nie da. */
+/** Buduje drogę od pola a do pola b. Zwraca liczbę nowych odcinków, -1, gdy się nie da, albo -2, gdy brakuje desek na most. */
 export function placeRoad(state, a, b) {
   const tiles = planRoad(state, a, b);
   if (!tiles) return -1;
+  const cost = bridgeCost(state, tiles);
+  if (cost > freeStock(state, 'plank')) return -2;
+  for (let k = 0; k < cost; k++) takeStock(state, 'plank');
   let n = 0;
   for (const i of tiles) {
     if (!state.road[i]) { state.road[i] = 1; state.tree[i] = 0; state.field[i] = 0; n++; }
   }
+  if (cost) derive(state);
   return n;
 }
 /** Wyznacza przebieg drogi od a do b bez budowania. Zwraca listę pól albo null. */
@@ -360,11 +372,11 @@ export function planRoad(state, a, b) {
   if (!canRoadTile(state, b) || (a !== b && !canRoadTile(state, a))) return null;
   const path = astar(state, a, b, (j) => {
     if (!canRoadTile(state, j)) return Infinity;
-    return state.road[j] ? 0.3 : state.tree[j] ? 3 : 1;
+    return state.road[j] ? 0.3 : state.terrain[j] === 1 ? 3 : state.tree[j] ? 3 : 1;
   }, false);
   return path ? [a, ...path] : null;
 }
-/** Usuwa budynek (poza magazynem), drogę albo pole. Zwraca co usunięto. */
+/** Usuwa budynek (poza magazynem), drogę albo pole. Zwraca co usunięto; 'needed', gdy most jest jedynym dojściem. */
 export function removeAt(state, x, y) {
   if (!inMap(x, y)) return null;
   const i = idx(x, y);
@@ -377,6 +389,12 @@ export function removeAt(state, x, y) {
     state.buildings.splice(state.buildings.indexOf(b), 1);
     for (const s of state.settlers) if (s.bid === id) { s.bid = 0; s.task = null; s.inside = false; s.carry = null; s.path = []; s.wait = 0.5; }
     return 'building';
+  }
+  if (state.road[i] && state.terrain[i] === 1) {
+    state.road[i] = 0; derive(state);
+    const cut = state.buildings.some(b => !state._reach[idx(b.x, b.y)]) || state.settlers.some(s => !state._reach[tileOf(s)]);
+    if (cut) { state.road[i] = 1; derive(state); return 'needed'; }
+    return 'bridge';
   }
   if (state.road[i]) { state.road[i] = 0; return 'road'; }
   if (state.field[i]) { state.field[i] = 0; return 'field'; }
@@ -705,7 +723,7 @@ function everySecond(state, ev) {
     if (takeStock(state, 'food')) state.hungry = false;
     else { if (!state.hungry) ev.push({ k: 'hungry' }); state.hungry = true; }
   }
-  if (++state.grow >= (state.cheer > state.time ? GROW_PERIOD - 7 : GROW_PERIOD)) {
+  if (++state.grow >= GROW_PERIOD - (state.cheer > state.time ? 7 : 0) - Math.min(CHARM_MAX, charmOf(state))) {
     state.grow = 0;
     if (pop < housingOf(state) && !state.hungry && stock(state, 'food') >= 2) {
       takeStock(state, 'food');

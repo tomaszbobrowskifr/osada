@@ -250,6 +250,24 @@ export function drawBuilding(ctx, type, cx, by, u, t = 0, lvl = 1) {
       ctx.fillStyle = '#3b2a16'; ctx.beginPath(); ctx.moveTo(-3.5, 0); ctx.lineTo(-3.5, -6); ctx.arc(0, -6, 3.5, 3.1416, 0); ctx.lineTo(3.5, 0); ctx.fill();
       break;
     }
+    case 'well':
+      ctx.fillStyle = '#9aa0a6'; ctx.strokeStyle = OUT; ctx.lineWidth = 1; ctx.fillRect(-7, -7, 14, 7); ctx.strokeRect(-7, -7, 14, 7);
+      ell(ctx, 0, -7, 7, 2.6, '#3b6f96'); ctx.stroke();
+      ctx.strokeStyle = '#8a5a2b'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(-6, -7); ctx.lineTo(-6, -17); ctx.moveTo(6, -7); ctx.lineTo(6, -17); ctx.stroke();
+      poly(ctx, [-9, -16, 0, -22, 9, -16], '#b5483a', OUT);
+      break;
+    case 'garden':
+      ell(ctx, 0, -4, 12, 6, '#6b4a2b'); ell(ctx, 0, -5, 10.5, 4.8, '#5aa548');
+      for (const [x, y, c] of [[-6, -5, '#e5484d'], [-1, -7, '#f2c230'], [4, -4, '#e879c4'], [-3, -3, '#fff'], [7, -6, '#e5484d'], [1, -3, '#f2c230']]) ell(ctx, x, y, 1.7, 1.7, c);
+      break;
+    case 'statue':
+      ctx.strokeStyle = OUT; ctx.lineWidth = 1;
+      ctx.fillStyle = '#b9b0a0'; ctx.fillRect(-7, -5, 14, 5); ctx.strokeRect(-7, -5, 14, 5);
+      ctx.fillStyle = '#d6cfc2'; ctx.fillRect(-4.5, -9, 9, 4); ctx.strokeRect(-4.5, -9, 9, 4);
+      poly(ctx, [-3.5, -9, -3, -19, 3, -19, 3.5, -9], '#e6e0d4', OUT);
+      ell(ctx, 0, -22, 3, 3, '#e6e0d4'); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(3, -17); ctx.lineTo(7, -23); ctx.stroke();
+      break;
     case 'house':
       ctx.fillStyle = '#8c6a4a'; ctx.fillRect(4, -22, 4, 8); ctx.strokeStyle = OUT; ctx.strokeRect(4, -22, 4, 8);
       box(ctx, 18, 11, '#f0e2c0', 10, '#d07a35');
@@ -397,6 +415,20 @@ export function render(ctx, state, cam, vw, vh, ui, now) {
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       if (!road[idx(x, y)]) continue;
       const cx = x * T + T / 2, cy = y * T + T / 2;
+      if (terrain[idx(x, y)] === 1) {   // most
+        if (pass) continue;
+        const horiz = link(x - 1, y) || link(x + 1, y), px = x * T, py = y * T;
+        ctx.save(); ctx.fillStyle = '#b08a55';
+        if (horiz) ctx.fillRect(px - 0.5, py + 6, T + 1, T - 12); else ctx.fillRect(px + 6, py - 0.5, T - 12, T + 1);
+        ctx.strokeStyle = '#7a5a34'; ctx.lineWidth = 1; ctx.beginPath();
+        for (let k = 4; k < T; k += 8) { if (horiz) { ctx.moveTo(px + k, py + 6); ctx.lineTo(px + k, py + T - 6); } else { ctx.moveTo(px + 6, py + k); ctx.lineTo(px + T - 6, py + k); } }
+        ctx.stroke();
+        ctx.strokeStyle = '#5a3a1c'; ctx.lineWidth = 2.2; ctx.beginPath();
+        if (horiz) { ctx.moveTo(px, py + 6); ctx.lineTo(px + T, py + 6); ctx.moveTo(px, py + T - 6); ctx.lineTo(px + T, py + T - 6); }
+        else { ctx.moveTo(px + 6, py); ctx.lineTo(px + 6, py + T); ctx.moveTo(px + T - 6, py); ctx.lineTo(px + T - 6, py + T); }
+        ctx.stroke(); ctx.restore(); ctx.fillStyle = '#9c7d4c';
+        continue;
+      }
       ctx.beginPath(); ctx.arc(cx, cy, w / 2, 0, 6.2832); ctx.fill();
       if (link(x + 1, y)) ctx.fillRect(cx, cy - w / 2, T / 2 + 0.5, w);
       if (link(x - 1, y)) ctx.fillRect(cx - T / 2 - 0.5, cy - w / 2, T / 2 + 0.5, w);
